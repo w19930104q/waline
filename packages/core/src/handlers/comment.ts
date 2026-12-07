@@ -2,6 +2,7 @@ import { badRequest, forbidden, unauthorized, WalineError } from '../error.js';
 import type { GroupedCount, WalineComment, WalineContext, WalineUser, Where } from '../types.js';
 import { currentUser, isAdmin, requireAdmin, requireUser } from '../utils/auth.js';
 import { createCommentFormatter } from '../utils/comment.js';
+import { createModeration, normalizeStatusReason } from '../utils/moderation.js';
 import type { CoreRuntime } from '../utils/runtime.js';
 import {
   levelFor,
@@ -22,6 +23,7 @@ const optionalReplyId = (value: unknown, field: 'pid' | 'rid'): string | number 
 export const createCommentHandler = (runtime: CoreRuntime) => {
   const { config, hook, logger, models, now, random, services } = runtime;
   const formatComment = createCommentFormatter(runtime);
+  const { policy, reason: moderationReason } = createModeration(runtime);
 
   return {
     async list(
@@ -202,12 +204,29 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         }),
       ]);
 
+      // Explain decisions whose reason was not persisted (legacy rows and
+      // storage backends with a fixed schema) by re-evaluating the current
+      // content policy against the stored text.
+      for (const row of rows) {
+        if (normalizeStatusReason(row.statusReason) || typeof row.comment !== 'string') continue;
+
+        if (row.status === 'spam') {
+          const hit = policy.check(row.comment);
+
+          if (hit) row.statusReason = { source: 'forbidden-words', ...hit };
+        } else if (row.status === 'waiting' && config.audit) {
+          row.statusReason = { source: 'audit', policyVersion: policy.version };
+        }
+      }
+
       return {
         page,
         totalPages: Math.ceil(count / pageSize),
         pageSize,
         spamCount,
         waitingCount,
+        policyVersion: policy.version,
+        policyErrors: policy.errors,
         data: await Promise.all(rows.map((item) => formatComment(item, ctx))),
       };
     },
@@ -314,15 +333,30 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         }
 
         data.status = config.audit ? 'waiting' : 'approved';
-        if (data.status === 'approved' && services.spam && (await services.spam.check(data, ctx))) {
-          data.status = 'spam';
+        if (data.status === 'waiting') {
+          data.statusReason = moderationReason('audit');
         }
-        if (
-          data.status !== 'spam' &&
-          config.forbiddenWords?.length &&
-          new RegExp(`(${config.forbiddenWords.join('|')})`, 'iu').test(rawComment)
-        ) {
+
+        // The local content policy decides first: it is deterministic and its
+        // hit explains itself. Literal words never reach the RegExp parser, so
+        // words like `C++` or `[test]` cannot throw here.
+        const hit = policy.check(rawComment);
+
+        if (hit) {
           data.status = 'spam';
+          data.statusReason = moderationReason('forbidden-words', hit);
+        } else if (data.status === 'approved' && services.spam) {
+          const verdict = await services.spam.check(data, ctx);
+
+          if (verdict === true) {
+            data.status = 'spam';
+            data.statusReason = moderationReason('spam-service');
+          } else if (verdict === 'unknown') {
+            // An unverifiable external verdict is not a clean one: hold the
+            // comment for review until the detection service recovers.
+            data.status = 'waiting';
+            data.statusReason = moderationReason('spam-service-unavailable');
+          }
         }
       }
 
@@ -414,6 +448,13 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
             )
       ) as Partial<WalineComment>;
 
+      // A status set by an administrator is a manual decision; record it so a
+      // later detection recovery does not mistake the comment for one still
+      // awaiting an external verdict.
+      if (isAdmin(ctx) && typeof input.data.status === 'string') {
+        data.statusReason = moderationReason('manual');
+      }
+
       let likeDelta: number | undefined;
       if (typeof input.data.like === 'boolean') {
         likeDelta = input.data.like ? Math.ceil(random() * (config.likeIncMax ?? 1)) : -1;
@@ -446,6 +487,102 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
       await hook('postUpdate', data, undefined, ctx);
 
       return formatComment(updated, ctx);
+    },
+
+    /**
+     * Re-run moderation for comments still waiting on a decision, typically after the external
+     * detection service recovers from an outage. Only comments whose pending reason still applies
+     * are candidates, and every write is guarded by the current `waiting` status, so a comment an
+     * administrator has already handled is never overwritten by a stale detection result.
+     *
+     * @param input Optional comment id or ids to limit the recheck to.
+     * @param ctx Request context, must belong to an administrator.
+     * @returns Counts of the recheck outcome per resulting status.
+     */
+    async recheck(input: { objectId?: string | number | (string | number)[] }, ctx: WalineContext) {
+      requireAdmin(ctx);
+
+      const ids = (
+        input.objectId === undefined
+          ? []
+          : Array.isArray(input.objectId)
+            ? input.objectId
+            : [input.objectId]
+      ).map((id) => {
+        if (typeof id === 'string') return id;
+        if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return id;
+
+        return badRequest({ field: 'objectId', rule: 'stringOrPositiveInteger' });
+      });
+      const where: Where<WalineComment> = { status: 'waiting' };
+
+      if (ids.length) where.objectId = ['IN', ids];
+
+      const rows = await models.Comment.select(where, { limit: 100 });
+      const candidates = rows.filter((row) => {
+        const reason = normalizeStatusReason(row.statusReason);
+
+        // Without a persisted reason (legacy rows, fixed-schema storage) a
+        // waiting comment only counts as detection-pending when the audit
+        // mode is off; otherwise it waits for the administrator, not for the
+        // detection service.
+        if (!reason) return !config.audit;
+
+        return reason.source === 'spam-service-unavailable';
+      });
+      const result = {
+        total: candidates.length,
+        approved: 0,
+        spam: 0,
+        waiting: 0,
+        skipped: 0,
+      };
+
+      for (const row of candidates) {
+        // The guard keeps the update conditional on the status seen above: a
+        // comment handled by an administrator in the meantime no longer
+        // matches and is reported as skipped instead of being overwritten.
+        const guard: Where<WalineComment> = { objectId: row.objectId, status: 'waiting' };
+        const hit = typeof row.comment === 'string' ? policy.check(row.comment) : undefined;
+        let data: Partial<WalineComment> | undefined;
+
+        if (hit) {
+          data = { status: 'spam', statusReason: moderationReason('forbidden-words', hit) };
+        } else if (services.spam) {
+          const verdict = await services.spam.check(row, ctx);
+
+          if (verdict === 'unknown') {
+            result.waiting += 1;
+            continue;
+          }
+
+          data = verdict
+            ? { status: 'spam', statusReason: moderationReason('spam-service') }
+            : { status: 'approved', statusReason: null };
+        } else {
+          data = { status: 'approved', statusReason: null };
+        }
+
+        const updated = await models.Comment.update(data, guard);
+
+        if (!updated.length) {
+          result.skipped += 1;
+        } else if (data.status === 'spam') {
+          result.spam += 1;
+        } else {
+          result.approved += 1;
+
+          // Approving a held reply notifies the parent author, same as a
+          // manual approval does.
+          if (row.pid && services.notification) {
+            const [parent] = await models.Comment.select({ objectId: row.pid });
+
+            if (parent) await services.notification.send(updated[0], parent, true);
+          }
+        }
+      }
+
+      return result;
     },
 
     async remove(input: { objectId: string }, ctx: WalineContext) {

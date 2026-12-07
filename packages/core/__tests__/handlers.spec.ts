@@ -1,4 +1,4 @@
-/* oxlint-disable vitest/expect-expect, vitest/max-expects, vitest/prefer-called-with, vitest/prefer-strict-equal, vitest/require-mock-type-parameters, vitest/require-to-throw-message */
+/* oxlint-disable vitest/expect-expect, vitest/max-expects, vitest/no-conditional-in-test, vitest/prefer-called-with, vitest/prefer-strict-equal, vitest/require-mock-type-parameters, vitest/require-to-throw-message */
 import { describe, expect, it, vi } from 'vitest';
 
 import { createWalineCore } from '../src/index.js';
@@ -170,7 +170,11 @@ const setup = (partial: Partial<CreateWalineCoreOptions> = {}) => {
       verify: vi.fn(async (_secret: string, code: string) => code === '123456'),
     },
     captcha: { verify: vi.fn(async () => true) },
-    spam: { check: vi.fn(async () => false) },
+    spam: {
+      check: vi.fn(
+        async (_comment: Record<string, unknown>): Promise<boolean | 'unknown'> => false,
+      ),
+    },
     markdown: { render: vi.fn(async (value: string) => `<p>${value}</p>`) },
     avatar: { stringify: vi.fn(async () => 'https://avatar.test/a') },
     region: { lookup: vi.fn(async (_ip: string, depth: number) => `region-${depth}`) },
@@ -1239,4 +1243,323 @@ describe('password reset origin', () => {
       expect(env.services.token.sign).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('comment moderation', () => {
+  // The mocked clock never advances, so each submission needs its own IP to
+  // stay clear of the per-IP rate limit.
+  const contextFrom = (ip: string, userInfo?: WalineUser): WalineContext => ({
+    ...context(userInfo),
+    ip,
+  });
+
+  it('treats forbidden words with special characters as literal text', async () => {
+    const env = setup({ config: { forbiddenWords: ['C++', '[blocked]'] } });
+
+    const hit = await env.core.comment.create(
+      { comment: 'I write C++ daily', url: '/' },
+      contextFrom('10.0.0.1'),
+    );
+
+    expect(env.Comment.rows[0].status).toBe('spam');
+    expect(hit).toMatchObject({
+      status: 'spam',
+      statusReason: {
+        source: 'forbidden-words',
+        pattern: 'C++',
+        match: 'C++',
+        policyVersion: expect.any(String),
+      },
+    });
+
+    const bracket = await env.core.comment.create(
+      { comment: 'a [blocked] word', url: '/' },
+      contextFrom('10.0.0.2'),
+    );
+
+    expect(bracket).toMatchObject({
+      status: 'spam',
+      statusReason: { source: 'forbidden-words', pattern: '[blocked]', match: '[blocked]' },
+    });
+
+    // `C++` as a regular expression would throw; as a literal it must not
+    // match plain `C` or `C++++` either.
+    const clean = await env.core.comment.create(
+      { comment: 'I write C daily', url: '/' },
+      contextFrom('10.0.0.3'),
+    );
+
+    expect(clean.status).toBe('approved');
+    expect(clean).not.toHaveProperty('statusReason');
+  });
+
+  it('supports explicit expressions and ignores broken policy entries', async () => {
+    const env = setup({
+      config: { forbiddenWords: ['/b(a|@)d/i', '/[unclosed/', 'ok-word'] },
+    });
+
+    const expressionHit = await env.core.comment.create(
+      { comment: 'this is b@d content', url: '/' },
+      contextFrom('10.0.0.1'),
+    );
+
+    expect(expressionHit).toMatchObject({
+      status: 'spam',
+      statusReason: { source: 'forbidden-words', pattern: '/b(a|@)d/i', match: 'b@d' },
+    });
+
+    // The invalid `/[unclosed/` entry is skipped: normal comments still go
+    // through, and the admin list reports the broken policy entry.
+    const clean = await env.core.comment.create(
+      { comment: 'nothing wrong', url: '/' },
+      contextFrom('10.0.0.2'),
+    );
+
+    expect(clean.status).toBe('approved');
+
+    const list = await env.core.comment.listForAdmin({}, context(administrator));
+
+    expect(list.policyErrors).toEqual([expect.objectContaining({ entry: '/[unclosed/' })]);
+    expect(list.policyVersion).toEqual(expect.any(String));
+  });
+
+  it('holds comments for review when the detection service cannot decide', async () => {
+    const env = setup();
+
+    env.services.spam.check.mockResolvedValueOnce('unknown' as const);
+    const held = await env.core.comment.create(
+      { comment: 'uncheckable', url: '/' },
+      contextFrom('10.0.0.1'),
+    );
+
+    expect(held).toMatchObject({
+      status: 'waiting',
+      statusReason: { source: 'spam-service-unavailable' },
+    });
+    expect(env.Comment.rows[0].statusReason).toMatchObject({
+      source: 'spam-service-unavailable',
+    });
+    // A held comment is not clean: it stays out of the public list, and the
+    // notification asks the administrator to review it.
+    expect(env.services.notification.send).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'waiting' }),
+      undefined,
+    );
+
+    env.services.spam.check.mockResolvedValueOnce(false);
+    const clean = await env.core.comment.create(
+      { comment: 'fine', url: '/' },
+      contextFrom('10.0.0.2'),
+    );
+
+    expect(clean.status).toBe('approved');
+  });
+
+  it('shows hit basis and pending reasons in the admin list', async () => {
+    const env = setup({ config: { forbiddenWords: ['C++'] } });
+
+    env.Comment.rows.push(
+      {
+        objectId: 'legacy-spam',
+        comment: 'legacy C++ spam',
+        url: '/post',
+        status: 'spam',
+        insertedAt: '2026-01-02',
+      },
+      {
+        objectId: 'held',
+        comment: 'held comment',
+        url: '/post',
+        status: 'waiting',
+        statusReason: { source: 'spam-service-unavailable', at: '2026-01-02T00:00:00.000Z' },
+        insertedAt: '2026-01-03',
+      },
+    );
+
+    const waiting = await env.core.comment.listForAdmin(
+      { status: 'waiting' },
+      context(administrator),
+    );
+
+    expect(waiting.data[0]).toMatchObject({
+      objectId: 'held',
+      statusReason: { source: 'spam-service-unavailable' },
+    });
+
+    const spam = await env.core.comment.listForAdmin({ status: 'spam' }, context(administrator));
+
+    // The legacy row has no persisted reason; the current policy explains it.
+    expect(spam.data[0]).toMatchObject({
+      objectId: 'legacy-spam',
+      statusReason: {
+        source: 'forbidden-words',
+        pattern: 'C++',
+        match: 'C++',
+        policyVersion: spam.policyVersion,
+      },
+    });
+  });
+
+  it('rechecks only still-pending comments once detection recovers', async () => {
+    const env = setup();
+
+    env.Comment.rows.push(
+      {
+        objectId: 'root',
+        comment: 'root',
+        url: '/post',
+        status: 'approved',
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'held-1',
+        comment: 'first held',
+        url: '/post',
+        pid: 'root',
+        status: 'waiting',
+        statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'held-2',
+        comment: 'second held',
+        url: '/post',
+        status: 'waiting',
+        statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+        insertedAt: '2026-01-02',
+      },
+      {
+        objectId: 'manual-waiting',
+        comment: 'held by admin',
+        url: '/post',
+        status: 'waiting',
+        statusReason: { source: 'manual', at: '2026-01-01T00:00:00.000Z' },
+        insertedAt: '2026-01-03',
+      },
+    );
+
+    // Detection is still down: everything stays waiting.
+    env.services.spam.check.mockResolvedValue('unknown' as const);
+    const stillDown = await env.core.comment.recheck({}, context(administrator));
+
+    expect(stillDown).toMatchObject({ total: 2, waiting: 2, approved: 0, spam: 0, skipped: 0 });
+    expect(env.Comment.rows.find(({ objectId }) => objectId === 'held-1')?.status).toBe('waiting');
+
+    // The administrator handles one held comment manually while detection is
+    // unavailable; a later recovery must not overwrite that decision.
+    await env.core.comment.update(
+      { objectId: 'held-2', data: { status: 'approved' } },
+      context(administrator),
+    );
+
+    // Detection recovers: the first held comment is clean, the spammy one is
+    // caught, and manual decisions stay untouched.
+    env.Comment.rows.push({
+      objectId: 'held-3',
+      comment: 'recovered spam',
+      url: '/post',
+      status: 'waiting',
+      statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+      insertedAt: '2026-01-04',
+    });
+    env.services.spam.check.mockImplementation(
+      async (comment: Record<string, unknown>) => comment.objectId === 'held-3',
+    );
+
+    const recovered = await env.core.comment.recheck({}, context(administrator));
+
+    expect(recovered).toMatchObject({ total: 2, approved: 1, spam: 1, waiting: 0, skipped: 0 });
+    // Approving the held reply notifies the parent author, as a manual
+    // approval would.
+    expect(env.services.notification.send).toHaveBeenCalledWith(
+      expect.objectContaining({ objectId: 'held-1' }),
+      expect.objectContaining({ objectId: 'root' }),
+      true,
+    );
+    const byId = (id: string) => env.Comment.rows.find(({ objectId }) => objectId === id);
+
+    expect(byId('held-1')).toMatchObject({ status: 'approved', statusReason: null });
+    expect(byId('held-3')?.statusReason).toMatchObject({ source: 'spam-service' });
+    expect(byId('held-2')).toMatchObject({
+      status: 'approved',
+      statusReason: { source: 'manual' },
+    });
+    expect(byId('manual-waiting')).toMatchObject({
+      status: 'waiting',
+      statusReason: { source: 'manual' },
+    });
+  });
+
+  it('re-applies the local policy during recheck and honors manual handling races', async () => {
+    const env = setup({ config: { forbiddenWords: ['C++'] } });
+
+    env.Comment.rows.push(
+      {
+        objectId: 'held-policy',
+        comment: 'I write C++ daily',
+        url: '/post',
+        status: 'waiting',
+        statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'held-race',
+        comment: 'raced comment',
+        url: '/post',
+        status: 'waiting',
+        statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+        insertedAt: '2026-01-02',
+      },
+    );
+
+    // Simulate an administrator approving `held-race` between the candidate
+    // selection and the guarded update.
+    const originalUpdate = env.Comment.update.getMockImplementation()!;
+
+    env.Comment.update.mockImplementation(async (data: any, where: any) => {
+      if (where.objectId === 'held-race') {
+        const raced = env.Comment.rows.find(({ objectId }) => objectId === 'held-race');
+
+        if (raced) raced.status = 'spam';
+      }
+
+      return originalUpdate(data, where);
+    });
+    env.services.spam.check.mockResolvedValue(false);
+
+    const result = await env.core.comment.recheck({}, context(administrator));
+
+    expect(result).toMatchObject({ total: 2, spam: 1, approved: 0, skipped: 1 });
+    expect(env.Comment.rows.find(({ objectId }) => objectId === 'held-policy')).toMatchObject({
+      status: 'spam',
+      statusReason: { source: 'forbidden-words', pattern: 'C++' },
+    });
+    // The concurrent manual decision wins over the stale detection verdict.
+    expect(env.Comment.rows.find(({ objectId }) => objectId === 'held-race')?.status).toBe('spam');
+  });
+
+  it('restricts recheck to administrators and selected comments', async () => {
+    const env = setup();
+
+    env.Comment.rows.push({
+      objectId: 'held',
+      comment: 'held',
+      url: '/post',
+      status: 'waiting',
+      statusReason: { source: 'spam-service-unavailable', at: '2026-01-01T00:00:00.000Z' },
+      insertedAt: '2026-01-01',
+    });
+
+    await expect(env.core.comment.recheck({}, context(guest))).rejects.toThrow();
+    await expect(env.core.comment.recheck({}, context())).rejects.toThrow();
+    await expect(
+      env.core.comment.recheck({ objectId: ['held', -1] }, context(administrator)),
+    ).rejects.toThrow();
+
+    env.services.spam.check.mockResolvedValue(false);
+    const result = await env.core.comment.recheck({ objectId: 'held' }, context(administrator));
+
+    expect(result).toMatchObject({ total: 1, approved: 1 });
+    expect(env.Comment.rows[0].status).toBe('approved');
+  });
 });

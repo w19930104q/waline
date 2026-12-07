@@ -53,6 +53,15 @@ module.exports = Waline({
 
 If a comment match forbidden word, it will be marked as spam.
 
+Each entry is matched as literal text by default, so words containing special
+characters such as `C++` or `[test]` work out of the box. To use a regular
+expression, wrap it in slashes with optional flags, e.g. `/b(a|@)d/i`. An
+expression that fails to compile is ignored and never blocks normal comments.
+
+When a comment is marked as spam or held for review, the decision reason (the
+matched word, the policy version, or an unavailable detection service) is
+recorded and shown in the management panel.
+
 ::: details Example
 
 ```js
@@ -60,7 +69,7 @@ If a comment match forbidden word, it will be marked as spam.
 const Waline = require('@waline/vercel');
 
 module.exports = Waline({
-  forbiddenWords: ['Trump'],
+  forbiddenWords: ['Trump', 'C++', '/b(a|@)d/i'],
 });
 ```
 

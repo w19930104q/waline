@@ -23,6 +23,13 @@ export const updateComment = (id, data) =>
     body: data,
   });
 
+export const recheckComments = (ids) =>
+  request({
+    url: 'comment/recheck',
+    method: 'POST',
+    body: ids && ids.length ? { objectId: ids } : {},
+  });
+
 export const replyComment = (data) =>
   request({
     url: 'comment',

@@ -17,6 +17,10 @@ module.exports = class extends think.Service {
     }
   }
 
+  isEnabled() {
+    return Boolean(this.akismet);
+  }
+
   async check(comment) {
     const { SITE_URL } = process.env;
 

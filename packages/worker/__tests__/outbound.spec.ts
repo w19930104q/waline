@@ -28,6 +28,27 @@ describe('outbound integrations', () => {
     }
   });
 
+  it('reports an undecided verdict when akismet cannot be reached', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
+
+    try {
+      const { spam } = createOutboundServices({
+        AKISMET_KEY: 'demo',
+        SITE_URL: 'https://site.test',
+      });
+      await expect(
+        spam?.check({ ip: '192.0.2.1', comment: 'Sample comment' }, { headers: {}, state: {} }),
+      ).resolves.toBe('unknown');
+
+      request.mockResolvedValue(new Response('error', { status: 500 }));
+      await expect(
+        spam?.check({ ip: '192.0.2.1', comment: 'Sample comment' }, { headers: {}, state: {} }),
+      ).resolves.toBe('unknown');
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('sends the same webhook envelope as the node server', async () => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null));
 

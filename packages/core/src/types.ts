@@ -74,10 +74,35 @@ export interface WalineComment extends BaseEntity<string | number> {
   ip?: string;
   user_id?: string;
   status?: string;
+  statusReason?: WalineCommentStatusReason | string | null;
   sticky?: boolean | string | number;
   like?: number;
   insertedAt: Date | string;
   [key: string]: unknown;
+}
+
+export type WalineModerationSource =
+  | 'forbidden-words'
+  | 'spam-service'
+  | 'spam-service-unavailable'
+  | 'audit'
+  | 'manual';
+
+/**
+ * Explainable record of why a comment holds its current status. Persisted with the comment when the
+ * storage backend allows extra fields, and recomputed from the current content policy for the admin
+ * list when it is missing.
+ */
+export interface WalineCommentStatusReason {
+  source: WalineModerationSource;
+  /** ISO time when the decision was made. */
+  at?: string;
+  /** Text the local content policy matched. */
+  match?: string;
+  /** Policy entry that produced the hit. */
+  pattern?: string;
+  /** Version of the local content policy that produced the hit. */
+  policyVersion?: string;
 }
 
 export interface WalineCounter extends BaseEntity {
@@ -165,7 +190,9 @@ export interface WalineServices {
     verify(secret: string, code: string): Promise<boolean>;
   };
   captcha?: { verify(input: unknown, ctx: WalineContext): Promise<boolean> };
-  spam?: { check(comment: Partial<WalineComment>, ctx: WalineContext): Promise<boolean> };
+  spam?: {
+    check(comment: Partial<WalineComment>, ctx: WalineContext): Promise<SpamCheckVerdict>;
+  };
   markdown?: { render(value: string): Promise<string> | string };
   avatar?: { stringify(value: Partial<WalineComment> | WalineUser): Promise<string> | string };
   region?: { lookup(ip: string, depth: number): Promise<string> | string };
@@ -197,6 +224,13 @@ export interface OAuthAuthorizeInput {
   redirect?: string;
   state?: string;
 }
+
+/**
+ * Verdict of the external spam detection service. `true` means spam and `false` means clean.
+ * `'unknown'` means the service could not decide (for example it is unreachable); an unverifiable
+ * comment must not be treated as clean, it is held for review instead.
+ */
+export type SpamCheckVerdict = boolean | 'unknown';
 export interface OAuthProfile {
   id: string;
   email: string;

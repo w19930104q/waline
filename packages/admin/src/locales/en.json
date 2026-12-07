@@ -107,5 +107,11 @@
   "avatar": "Avatar",
   "select": "Select",
   "select item": "Select item",
-  "unbind": "Unbind"
+  "unbind": "Unbind",
+  "recheck": "Recheck",
+  "moderation reason forbidden words": "Hit forbidden word {{pattern}} (matched \"{{match}}\", policy {{policyVersion}})",
+  "moderation reason spam service": "Marked as spam by the detection service",
+  "moderation reason spam service unavailable": "Detection service unavailable, waiting for review",
+  "moderation reason audit": "Waiting for review (audit mode)",
+  "moderation reason manual": "Set manually"
 }

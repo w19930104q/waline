@@ -587,6 +587,12 @@ select {
   color: var(--wa-text-soft);
 }
 
+.comment-moderation-reason {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--wa-text-soft);
+}
+
 button.operate-delete,
 button.operate-button-delete {
   border-color: rgb(211 83 83 / 18%);

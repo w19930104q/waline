@@ -119,14 +119,18 @@ module.exports = class extends think.Service {
             ).then((resp) => resp.json()),
         },
         spam: {
-          check: (value) =>
-            controller
-              .service('akismet', controller.ctx.serverURL)
-              .check(value)
-              .catch((err) => {
-                think.logger.debug(err);
-                return false;
-              }),
+          check: (value) => {
+            const akismet = controller.service('akismet', controller.ctx.serverURL);
+
+            // Detection disabled by configuration is a clean verdict; a
+            // detection failure is not, it stays undecided for review.
+            if (!akismet.isEnabled()) return false;
+
+            return akismet.check(value).catch((err) => {
+              think.logger.debug(err);
+              return 'unknown';
+            });
+          },
         },
         notification: {
           send: (value, parent, approved) =>

@@ -200,6 +200,62 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/comment/recheck:
+    post:
+      operationId: recheckComments
+      tags: [Comment]
+      summary: Recheck pending comments
+      description: |
+        Re-runs moderation for comments still waiting on a decision, typically
+        after the external spam detection service recovers from an outage.
+        Only comments whose pending reason still applies are candidates, and
+        comments already handled by an administrator are never overwritten.
+        Requires an administrator token.
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                objectId:
+                  description: Limit the recheck to these comment ids.
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+      responses:
+        '200':
+          description: Counts of the recheck outcome per resulting status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  errno:
+                    type: integer
+                  errmsg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                      approved:
+                        type: integer
+                      spam:
+                        type: integer
+                      waiting:
+                        type: integer
+                      skipped:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/comment/rss:
     get:
       operationId: getCommentRss

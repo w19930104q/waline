@@ -107,5 +107,11 @@
   "avatar": "頭像",
   "select": "選擇",
   "select item": "選擇項目",
-  "unbind": "解除綁定"
+  "unbind": "解除綁定",
+  "recheck": "重新檢測",
+  "moderation reason forbidden words": "命中違禁詞 {{pattern}}（匹配「{{match}}」，策略版本 {{policyVersion}}）",
+  "moderation reason spam service": "外部檢測判定為垃圾評論",
+  "moderation reason spam service unavailable": "檢測服務不可用，待複核",
+  "moderation reason audit": "審核模式，等待人工審核",
+  "moderation reason manual": "人工處理"
 }

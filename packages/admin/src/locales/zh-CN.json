@@ -107,5 +107,11 @@
   "avatar": "头像",
   "select": "选择",
   "select item": "选择项目",
-  "unbind": "解绑"
+  "unbind": "解绑",
+  "recheck": "重新检测",
+  "moderation reason forbidden words": "命中违禁词 {{pattern}}（匹配 “{{match}}”，策略版本 {{policyVersion}}）",
+  "moderation reason spam service": "外部检测判定为垃圾评论",
+  "moderation reason spam service unavailable": "检测服务不可用，待复核",
+  "moderation reason audit": "审核模式，等待人工审核",
+  "moderation reason manual": "人工处理"
 }

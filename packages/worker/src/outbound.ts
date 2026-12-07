@@ -1,4 +1,4 @@
-import type { WalineServices } from '@waline/core';
+import type { SpamCheckVerdict, WalineServices } from '@waline/core';
 
 import type { WalineWorkerBindings } from './types.js';
 
@@ -10,7 +10,7 @@ export const createOutboundServices = ({
   spam:
     akismetKey && !['false', '0'].includes(akismetKey.toLowerCase())
       ? {
-          async check(comment, context): Promise<boolean> {
+          async check(comment, context): Promise<SpamCheckVerdict> {
             const blog = siteUrl ?? context.serverUrl;
             if (!blog || !comment.ip) return false;
 
@@ -32,9 +32,13 @@ export const createOutboundServices = ({
                 signal: AbortSignal.timeout(3000),
               });
 
-              return response.ok && (await response.text()).trim() === 'true';
+              // A failed check is not a clean one: the comment stays
+              // undecided for review instead of being approved.
+              if (!response.ok) return 'unknown';
+
+              return (await response.text()).trim() === 'true';
             } catch {
-              return false;
+              return 'unknown';
             }
           },
         }

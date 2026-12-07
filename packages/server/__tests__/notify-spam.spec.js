@@ -12,10 +12,14 @@ process.env.AUTHOR_EMAIL = 'owner@example.com';
 const require = createRequire(import.meta.url);
 const main = require('../index.js');
 
+const { originalFetch } = vi.hoisted(() => ({ originalFetch: globalThis.fetch }));
+
 const commentAdd = vi.fn();
 const commentSelect = vi.fn();
+const oauthUrl = 'https://oauth.example.com';
 
 const handler = main({
+  oauthUrl,
   forbiddenWords: ['spam-ad-keyword'],
   customModel: (modelName) => {
     if (modelName === 'Comment') {
@@ -35,6 +39,16 @@ describe('comment notification for spam', () => {
   let port, server;
 
   beforeAll(async () => {
+    vi.stubGlobal('fetch', (url, options) => {
+      if (typeof url === 'string' && url.startsWith(oauthUrl)) {
+        return Promise.resolve({
+          json: () => Promise.resolve({ services: [] }),
+        });
+      }
+
+      return originalFetch(url, options);
+    });
+
     server = http.createServer(handler);
     await new Promise((resolve) => {
       server.listen(0, resolve);
@@ -54,6 +68,7 @@ describe('comment notification for spam', () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllGlobals();
     delete process.env.SQLITE_PATH;
     delete process.env.JWT_TOKEN;
     delete process.env.AKISMET_KEY;

@@ -54,6 +54,10 @@ module.exports = Waline({
 
 违禁词配置，包含违禁词的内容会直接标记为垃圾评论。
 
+默认按字面文本匹配，因此 `C++`、`[test]` 这类含特殊字符的词可以直接使用。如需使用正则表达式，请用斜杠包裹并可附加标志，例如 `/b(a|@)d/i`。无法编译的表达式会被忽略，不会影响其他正常评论。
+
+评论被标记为垃圾或等待审核时，判定依据（命中的词、策略版本或检测服务不可用等原因）会被记录并显示在管理面板中。
+
 ::: details 例子
 
 ```js
@@ -61,7 +65,7 @@ module.exports = Waline({
 const Waline = require('@waline/vercel');
 
 module.exports = Waline({
-  forbiddenWords: ['习近平', '毛泽东'],
+  forbiddenWords: ['习近平', '毛泽东', 'C++', '/b(a|@)d/i'],
 });
 ```
 

@@ -8,10 +8,48 @@ import Paginator from '../../components/Paginator.jsx';
 import {
   deleteComment,
   getCommentList,
+  recheckComments,
   replyComment,
   updateComment,
 } from '../../services/comment.js';
 import { buildAvatar, formatDate, getCommentEditDraft, getPostUrl } from './utils.js';
+
+const describeStatusReason = (reason, t) => {
+  let value = reason;
+
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return reason;
+    }
+  }
+
+  if (!value || typeof value.source !== 'string') return null;
+
+  const { source, match, pattern, policyVersion } = value;
+
+  switch (source) {
+    case 'forbidden-words': {
+      return t('moderation reason forbidden words', { pattern, match, policyVersion });
+    }
+    case 'spam-service': {
+      return t('moderation reason spam service');
+    }
+    case 'spam-service-unavailable': {
+      return t('moderation reason spam service unavailable');
+    }
+    case 'audit': {
+      return t('moderation reason audit');
+    }
+    case 'manual': {
+      return t('moderation reason manual');
+    }
+    default: {
+      return source;
+    }
+  }
+};
 
 export default function ManageComments() {
   const { t } = useTranslation();
@@ -235,6 +273,15 @@ export default function ManageComments() {
           }
         },
       },
+      {
+        key: 'recheck',
+        name: t('recheck'),
+        show: !comment && filter.status === 'waiting',
+        async action() {
+          await recheckComments(commentIds);
+          refreshComments();
+        },
+      },
     ].filter(({ show }) => show);
 
   const cmtReply = async ({ pid, rid, url, at }) => {
@@ -411,6 +458,7 @@ export default function ManageComments() {
                             addr,
                             url,
                             status,
+                            statusReason,
                             rid,
                             pid,
                             sticky,
@@ -576,6 +624,11 @@ export default function ManageComments() {
                                   className="comment-content"
                                   dangerouslySetInnerHTML={{ __html: comment }}
                                 />
+                                {statusReason ? (
+                                  <div className="comment-moderation-reason weak">
+                                    {describeStatusReason(statusReason, t)}
+                                  </div>
+                                ) : null}
                                 {cmtHandler.id === objectId && cmtHandler.action === 'reply' ? (
                                   <form className="comment-reply">
                                     <p>

@@ -28,6 +28,10 @@ module.exports = class CommentController extends BaseRest {
   postAction() {
     const input = this.post();
 
+    if (this.id === 'recheck') {
+      return this.runCore((core, ctx) => core.comment.recheck({ objectId: input.objectId }, ctx));
+    }
+
     return this.runCore((core, ctx) =>
       core.comment.create(
         {
