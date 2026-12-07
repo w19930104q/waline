@@ -34,6 +34,14 @@ CREATE INDEX idx_comment_rid_url_status ON wl_Comment (rid, url, status);
 
 For MongoDB/CloudBase, create the corresponding compound index on `rid`, `url` and `status`.
 
+When upgrading an existing SQL database to one-time password recovery, add `passwordChangedAt` to the user table. Password changes use this timestamp to reject previously issued login tokens:
+
+```sql
+ALTER TABLE wl_Users ADD COLUMN passwordChangedAt TIMESTAMP NULL DEFAULT NULL;
+-- PostgreSQL uses lowercase identifiers for unquoted columns:
+-- ALTER TABLE wl_users ADD COLUMN passwordchangedat TIMESTAMP NULL DEFAULT NULL;
+```
+
 ### Comment Count
 
 Get comment count for article

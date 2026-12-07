@@ -9,6 +9,7 @@ import ManageComments from './pages/manage-comments/index.jsx';
 import Migration from './pages/migration/index.jsx';
 import Profile from './pages/profile/index.jsx';
 import Register from './pages/register/index.jsx';
+import ResetPassword from './pages/reset-password/index.jsx';
 import User from './pages/user/index.jsx';
 import { store } from './store/index.js';
 
@@ -49,6 +50,7 @@ export default function App() {
           <Route path="/ui/login" exact element={<Login />} />
           <Route path="/ui/register" exact element={<Register />} />
           <Route path="/ui/forgot" exact element={<Forgot />} />
+          <Route path="/ui/reset-password" exact element={<ResetPassword />} />
           <Route
             path="/ui/profile"
             exact

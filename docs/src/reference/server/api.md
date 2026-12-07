@@ -34,6 +34,14 @@ CREATE INDEX idx_comment_rid_url_status ON wl_Comment (rid, url, status);
 
 MongoDB／CloudBase 请建立相同字段顺序的复合索引。
 
+已有 SQL 数据库升级到一次性密码恢复流程时，还需要为用户表增加 `passwordChangedAt` 字段，用于在密码修改后让旧登录令牌失效。例如：
+
+```sql
+ALTER TABLE wl_Users ADD COLUMN passwordChangedAt TIMESTAMP NULL DEFAULT NULL;
+-- PostgreSQL 对未加引号的标识符使用小写，因此请使用：
+-- ALTER TABLE wl_users ADD COLUMN passwordchangedat TIMESTAMP NULL DEFAULT NULL;
+```
+
 ### 评论数
 
 获取某篇文章对应的评论总数

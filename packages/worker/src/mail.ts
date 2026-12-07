@@ -413,7 +413,7 @@ export const createMailService = (
           await send(
             account.email,
             `[${siteName}] Reset password`,
-            `Open your profile to change your password: ${url}`,
+            `Open this one-time recovery link to change your password: ${url}`,
           );
         }
       : undefined,

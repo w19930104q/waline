@@ -56,10 +56,21 @@ export interface WalineUser extends BaseEntity {
   url?: string;
   avatar?: string;
   password?: string;
+  passwordChangedAt?: Date | string;
   type: string;
   label?: string;
   '2fa'?: string;
   [provider: string]: unknown;
+}
+
+export interface WalinePasswordRecoveryClaims {
+  subject: string;
+  passwordHash: string;
+}
+
+export interface WalineSessionClaims {
+  sub: string;
+  iat?: number;
 }
 
 export interface WalineComment extends BaseEntity<string | number> {
@@ -152,8 +163,12 @@ export interface WalineConfig {
 
 export interface WalineServices {
   token?: {
-    sign(subject: string): Promise<string> | string;
-    verify(token: string): Promise<string> | string;
+    sign(subject: string | WalineSessionClaims): Promise<string> | string;
+    verify(token: string): Promise<string | WalineSessionClaims> | string | WalineSessionClaims;
+  };
+  passwordRecovery?: {
+    issue(input: WalinePasswordRecoveryClaims): Promise<string> | string;
+    verify(token: string): Promise<WalinePasswordRecoveryClaims> | WalinePasswordRecoveryClaims;
   };
   password?: {
     hash(value: string): Promise<string>;

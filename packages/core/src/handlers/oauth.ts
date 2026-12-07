@@ -4,7 +4,7 @@ import { currentUser } from '../utils/auth.js';
 import type { CoreRuntime } from '../utils/runtime.js';
 import { requiredCapability, requiredString, optionalString } from '../utils/validation.js';
 
-export const createOAuthHandler = ({ models, random, services }: CoreRuntime) => ({
+export const createOAuthHandler = ({ models, now, random, services }: CoreRuntime) => ({
   async authorize(input: OAuthAuthorizeInput, ctx: WalineContext) {
     requiredString(input.code, 'code');
     optionalString(input.state, 'state');
@@ -40,7 +40,13 @@ export const createOAuthHandler = ({ models, random, services }: CoreRuntime) =>
     });
 
     if (linked) {
-      return { token: await tokenService.sign(linked.objectId), user: linked };
+      return {
+        token: await tokenService.sign({
+          sub: linked.objectId,
+          iat: Math.floor(now().getTime() / 1000),
+        }),
+        user: linked,
+      };
     }
 
     const user = currentUser(ctx);
@@ -73,7 +79,10 @@ export const createOAuthHandler = ({ models, random, services }: CoreRuntime) =>
     if (!created) throw new WalineError('OAUTH_FAILED', 400);
 
     return {
-      token: await tokenService.sign(created.objectId),
+      token: await tokenService.sign({
+        sub: created.objectId,
+        iat: Math.floor(now().getTime() / 1000),
+      }),
       user: created,
     };
   },

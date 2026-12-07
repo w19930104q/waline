@@ -644,6 +644,26 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   /api/user/password:
+    post:
+      operationId: resetPassword
+      tags: [User]
+      summary: Consume a one-time password recovery token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordReset'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          description: Recovery token is invalid, expired, or already consumed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     put:
       operationId: requestPasswordReset
       tags: [User]
@@ -658,6 +678,12 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Success'
+        '400':
+          description: Invalid request or email delivery is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /api/verification:
     get:
@@ -920,6 +946,17 @@ components:
         email:
           type: string
           format: email
+
+    PasswordReset:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          description: One-time recovery token from the reset password email.
+        password:
+          type: string
+          format: password
 
     NewComment:
       type: object

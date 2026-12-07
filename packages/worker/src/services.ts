@@ -77,7 +77,11 @@ const tokenService = (secret?: string): NonNullable<WalineServices['token']> => 
   async sign(subject) {
     if (!secret) throw new Error('JWT_TOKEN is required for authentication');
     const header = base64Url(encoder.encode(JSON.stringify({ alg: 'HS256' })));
-    const payload = base64Url(encoder.encode(subject));
+    const claims =
+      typeof subject === 'string'
+        ? { sub: subject, iat: Math.floor(Date.now() / 1000) }
+        : { iat: Math.floor(Date.now() / 1000), ...subject };
+    const payload = base64Url(encoder.encode(JSON.stringify(claims)));
     return `${header}.${payload}.${base64Url(await hmac(secret, `${header}.${payload}`))}`;
   },
   async verify(token) {
@@ -96,12 +100,15 @@ const tokenService = (secret?: string): NonNullable<WalineServices['token']> => 
       alg?: string;
       typ?: string;
     };
-    if (metadata.alg !== 'HS256') throw new Error('Invalid token algorithm');
+    if (metadata.alg !== 'HS256' || (metadata.typ !== undefined && metadata.typ !== 'JWT'))
+      throw new Error('Invalid token algorithm');
     const contents = decoder.decode(decodeBase64Url(payload));
-    if (metadata.typ === undefined) return contents;
-
-    const { sub, exp, nbf } = JSON.parse(contents) as {
+    const parsed: unknown = JSON.parse(contents);
+    if (metadata.typ === undefined && typeof parsed === 'number') return contents;
+    if (typeof parsed === 'string') return parsed;
+    const { sub, iat, exp, nbf } = parsed as {
       sub?: string;
+      iat?: number;
       exp?: number;
       nbf?: number;
     };
@@ -114,7 +121,61 @@ const tokenService = (secret?: string): NonNullable<WalineServices['token']> => 
       throw new Error('Invalid token claims');
     }
 
-    return sub;
+    return { sub, iat };
+  },
+});
+
+const passwordRecoveryService = (
+  secret?: string,
+): NonNullable<WalineServices['passwordRecovery']> => ({
+  async issue({ subject, passwordHash }) {
+    if (!secret) throw new Error('JWT_TOKEN is required for authentication');
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64Url(encoder.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+    const payload = base64Url(
+      encoder.encode(
+        JSON.stringify({
+          subject,
+          passwordHash,
+          purpose: 'password_recovery',
+          iat: now,
+          exp: now + 3600,
+        }),
+      ),
+    );
+
+    return `${header}.${payload}.${base64Url(await hmac(secret, `${header}.${payload}`))}`;
+  },
+  async verify(token) {
+    if (!secret) throw new Error('JWT_TOKEN is required for authentication');
+    const [header, payload, signature, extra] = token.split('.');
+    if (
+      !header ||
+      !payload ||
+      !signature ||
+      extra !== undefined ||
+      !timingSafeEqual(await hmac(secret, `${header}.${payload}`), decodeBase64Url(signature))
+    )
+      throw new Error('Invalid token');
+
+    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload))) as {
+      subject?: string;
+      passwordHash?: string;
+      purpose?: string;
+      exp?: number;
+    };
+
+    if (
+      claims.purpose !== 'password_recovery' ||
+      typeof claims.subject !== 'string' ||
+      typeof claims.passwordHash !== 'string' ||
+      claims.exp === undefined ||
+      Math.floor(Date.now() / 1000) >= claims.exp
+    ) {
+      throw new Error('Invalid password recovery token');
+    }
+
+    return { subject: claims.subject, passwordHash: claims.passwordHash };
   },
 });
 
@@ -214,6 +275,9 @@ export const createDefaultServices = (
   renderNotificationTemplate?: NotificationTemplateRenderer,
 ): WalineServices => ({
   token: tokenService(typeof bindings.JWT_TOKEN === 'string' ? bindings.JWT_TOKEN : undefined),
+  passwordRecovery: passwordRecoveryService(
+    typeof bindings.JWT_TOKEN === 'string' ? bindings.JWT_TOKEN : undefined,
+  ),
   password: passwordService,
   twoFactor: {
     async create(email) {

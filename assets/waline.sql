@@ -79,6 +79,7 @@ CREATE TABLE `wl_Users` (
   `display_name` varchar(255) NOT NULL DEFAULT '',
   `email` varchar(255) NOT NULL DEFAULT '',
   `password` varchar(255) NOT NULL DEFAULT '',
+  `passwordChangedAt` timestamp NULL DEFAULT NULL,
   `type` varchar(50) NOT NULL DEFAULT '',
   `label` varchar(255) DEFAULT NULL,
   `url` varchar(255) DEFAULT NULL,

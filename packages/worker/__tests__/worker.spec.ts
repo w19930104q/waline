@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { WalineModel, WalineModels, Where } from '@waline/core';
-/* oxlint-disable eslint/curly, eslint/class-methods-use-this, typescript/explicit-function-return-type, typescript/strict-boolean-expressions, typescript/no-unsafe-call, typescript/require-await, typescript/no-unnecessary-type-parameters, typescript/no-unsafe-argument, typescript/no-unnecessary-type-assertion, vitest/prefer-describe-function-title, vitest/prefer-expect-resolves, vitest/prefer-strict-equal, vitest/prefer-to-be, vitest/no-conditional-in-test */
+/* oxlint-disable eslint/curly, eslint/class-methods-use-this, typescript/explicit-function-return-type, typescript/strict-boolean-expressions, typescript/no-unsafe-call, typescript/require-await, typescript/no-unnecessary-type-parameters, typescript/no-unsafe-argument, typescript/no-unnecessary-type-assertion, vitest/max-expects, vitest/prefer-describe-function-title, vitest/prefer-expect-resolves, vitest/prefer-strict-equal, vitest/prefer-to-be, vitest/no-conditional-in-test */
 import { describe, expect, it, vi } from 'vitest';
 
 import { createD1Models, createWalineWorker } from '../src/index.js';
@@ -75,9 +75,38 @@ describe('createWalineWorker', () => {
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiZXhwIjoxNzAwMDAwMDAwfQ.fffhf_WOGatnjqwvtI9E99Ponpwdq2k2w18mWmvKYfk';
 
     await expect(token?.verify(nodeSession)).resolves.toBe('1');
-    await expect(token?.sign('1')).resolves.toBe(nodeSession);
-    await expect(token?.verify(edgeSession)).resolves.toBe('1');
+    await expect(token?.sign('1')).resolves.not.toBe(nodeSession);
+    await expect(token?.verify(await token!.sign('1'))).resolves.toMatchObject({ sub: '1' });
+    await expect(token?.verify(edgeSession)).resolves.toMatchObject({ sub: '1' });
     await expect(token?.verify(expired)).rejects.toThrow('Invalid token claims');
+  });
+
+  it('issues recovery tokens that expire and cannot be read as sessions', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    try {
+      const { token, passwordRecovery } = createDefaultServices({
+        JWT_TOKEN: 'test-signing-secret',
+      });
+      const recoveryToken = await passwordRecovery!.issue({
+        subject: '1',
+        passwordHash: 'password-hash',
+      });
+
+      await expect(passwordRecovery?.verify(recoveryToken)).resolves.toMatchObject({
+        subject: '1',
+        passwordHash: 'password-hash',
+      });
+      await expect(token?.verify(recoveryToken)).rejects.toThrow('Invalid token claims');
+
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+
+      await expect(passwordRecovery?.verify(recoveryToken)).rejects.toThrow(
+        'Invalid password recovery token',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('requires configured captcha approval for registration and login', async () => {
@@ -335,9 +364,67 @@ describe('createWalineWorker', () => {
 
       const reset = await request('/api/user/password', 'PUT', { email: user.email });
       expect(await reset.json()).toMatchObject({ errno: 0 });
+      const resetUrl = new URL(mail(1).text.split(' ').at(-1) ?? '');
       expect(mail(1)).toMatchObject({
         to: [user.email],
-        text: expect.stringContaining(`${env.SERVER_URL}/ui/profile?token=`),
+        text: expect.stringContaining(`${env.SERVER_URL}/ui/reset-password?token=`),
+      });
+      const recoveryToken = resetUrl.searchParams.get('token') ?? '';
+
+      const profileWithRecovery = await app.request(
+        `/api/token?state=${encodeURIComponent(recoveryToken)}`,
+        {},
+        env,
+      );
+      expect(await profileWithRecovery.json()).toStrictEqual({ errno: 0 });
+
+      const managementWithRecovery = await app.request(
+        `/api/user?email=${encodeURIComponent(user.email)}&state=${encodeURIComponent(
+          recoveryToken,
+        )}`,
+        {},
+        env,
+      );
+      expect(managementWithRecovery.status).toBe(401);
+
+      const oldLogin = await request('/api/token', 'POST', {
+        email: user.email,
+        password: user.password,
+      });
+      const oldSession = (await oldLogin.json()).data.token;
+
+      const consumed = await request('/api/user/password', 'POST', {
+        token: recoveryToken,
+        password: 'NewGuestPassword123',
+      });
+      expect(await consumed.json()).toMatchObject({ errno: 0 });
+
+      const reused = await request('/api/user/password', 'POST', {
+        token: recoveryToken,
+        password: 'AnotherPassword123',
+      });
+      expect((await reused.json()).errno).not.toBe(0);
+
+      const oldProfile = await app.request(
+        `/api/token?state=${encodeURIComponent(oldSession)}`,
+        {},
+        env,
+      );
+      expect(await oldProfile.json()).toStrictEqual({ errno: 0 });
+
+      const oldPassword = await request('/api/token', 'POST', {
+        email: user.email,
+        password: user.password,
+      });
+      expect((await oldPassword.json()).errno).not.toBe(0);
+
+      const newLogin = await request('/api/token', 'POST', {
+        email: user.email,
+        password: 'NewGuestPassword123',
+      });
+      expect(await newLogin.json()).toMatchObject({
+        errno: 0,
+        data: { token: expect.any(String) },
       });
 
       const comment = await request('/api/comment', 'POST', {

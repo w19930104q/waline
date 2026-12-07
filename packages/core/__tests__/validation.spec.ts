@@ -253,6 +253,7 @@ describe('numeric storage user IDs', () => {
         display_name: 'Updated',
         avatar: 'https://example.com/avatar',
         password: 'hash',
+        passwordChangedAt: expect.any(Date),
         github: '',
       },
       { objectId: 42 },

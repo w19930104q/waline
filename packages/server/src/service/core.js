@@ -44,8 +44,30 @@ module.exports = class extends think.Service {
       logger: think.logger,
       services: {
         token: {
-          sign: (subject) => jwt.sign(subject, controller.config('jwtKey')),
+          sign: (subject) =>
+            jwt.sign(typeof subject === 'string' ? subject : subject, controller.config('jwtKey')),
           verify: (token) => jwt.verify(token, controller.config('jwtKey')),
+        },
+        passwordRecovery: {
+          issue: ({ subject, passwordHash }) =>
+            jwt.sign(
+              {
+                subject,
+                passwordHash,
+                purpose: 'password_recovery',
+              },
+              controller.config('jwtKey'),
+              { expiresIn: '1h' },
+            ),
+          verify: (token) => {
+            const payload = jwt.verify(token, controller.config('jwtKey'));
+
+            if (payload?.purpose !== 'password_recovery') {
+              throw new Error('Invalid password recovery token');
+            }
+
+            return { subject: payload.subject, passwordHash: payload.passwordHash };
+          },
         },
         password: {
           hash: async (value) => controller.hashPassword(value),
@@ -142,7 +164,7 @@ module.exports = class extends think.Service {
                 name: SITE_NAME || 'Waline',
               }),
               html: controller.locale(
-                'Please click <a href="{{url}}">{{url}}</a> to login and change your password as soon as possible!',
+                'Please click <a href="{{url}}">{{url}}</a> to reset your password. This link can only be used once and will expire in one hour.',
                 { url: profileUrl },
               ),
             });

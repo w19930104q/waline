@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS "wl_Users" (
   "display_name" TEXT NOT NULL DEFAULT '',
   "email" TEXT NOT NULL DEFAULT '',
   "password" TEXT NOT NULL DEFAULT '',
+  "passwordChangedAt" TEXT,
   "type" TEXT NOT NULL DEFAULT '',
   "label" TEXT,
   "github" TEXT,

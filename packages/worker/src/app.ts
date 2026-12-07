@@ -1,4 +1,4 @@
-/* oxlint-disable unicorn/catch-error-name, eslint/one-var, eslint/max-statements, eslint/id-length, eslint/curly, eslint/max-lines-per-function, eslint/complexity, eslint/prefer-destructuring, typescript/explicit-module-boundary-types, typescript/explicit-function-return-type, typescript/consistent-type-definitions, typescript/no-explicit-any, typescript/no-redundant-type-constituents, typescript/strict-boolean-expressions, typescript/no-unsafe-argument, typescript/prefer-nullish-coalescing, typescript/no-unnecessary-type-assertion, promise/prefer-await-to-callbacks */
+/* oxlint-disable unicorn/catch-error-name, eslint/one-var, eslint/max-statements, eslint/id-length, eslint/curly, eslint/max-lines, eslint/max-lines-per-function, eslint/complexity, eslint/prefer-destructuring, typescript/explicit-module-boundary-types, typescript/explicit-function-return-type, typescript/consistent-type-definitions, typescript/no-explicit-any, typescript/no-redundant-type-constituents, typescript/strict-boolean-expressions, typescript/no-unsafe-argument, typescript/prefer-nullish-coalescing, typescript/no-unnecessary-type-assertion, promise/prefer-await-to-callbacks */
 import { createWalineCore, WalineError } from '@waline/core';
 import type {
   CreateWalineCoreOptions,
@@ -320,6 +320,14 @@ export const createWalineWorker = <Bindings extends object = WalineWorkerBinding
       wrap(
         run(async ({ core, context }, request) =>
           core.auth.requestPasswordReset((await body(request)) as any, context),
+        ),
+      ),
+    );
+    app.post(
+      `${prefix}/user/password`,
+      wrap(
+        run(async ({ core, context }, request) =>
+          core.auth.resetPassword((await body(request)) as any, context),
         ),
       ),
     );

@@ -153,10 +153,28 @@ const setup = (partial: Partial<CreateWalineCoreOptions> = {}) => {
   const extra = new MemoryModel<Row & { objectId: string }>();
   const services = {
     token: {
-      sign: vi.fn(async (id: string) => `token:${id}`),
+      sign: vi.fn(async (subject: string | { sub: string; iat?: number }) =>
+        typeof subject === 'string' ? `token:${subject}` : `session:${subject.sub}`,
+      ),
       verify: vi.fn(async (token: string) => {
         if (token === 'bad') throw new Error('bad');
+        if (token.startsWith('session:')) {
+          return { sub: token.replace('session:', ''), iat: 100 };
+        }
+
         return token.replace('token:', '');
+      }),
+    },
+    passwordRecovery: {
+      issue: vi.fn(
+        async ({ subject, passwordHash }: { subject: string; passwordHash: string }) =>
+          `recovery:${subject}:${passwordHash}`,
+      ),
+      verify: vi.fn(async (token: string) => {
+        if (!token.startsWith('recovery:')) throw new Error('invalid recovery token');
+        const [, subject, ...passwordParts] = token.split(':');
+        const passwordHash = passwordParts.join(':');
+        return { subject, passwordHash };
       }),
     },
     password: {
@@ -338,15 +356,15 @@ describe('auth handler', () => {
     await expect(
       core.auth.resolveSession({ token: 'token:none' }, context()),
     ).resolves.toBeUndefined();
-    const session = await core.auth.resolveSession({ token: 'token:u1' }, context());
-    expect(session).toMatchObject({ id: 'u1', token: 'token:u1' });
+    const session = await core.auth.resolveSession({ token: 'session:u1' }, context());
+    expect(session).toMatchObject({ id: 'u1', token: 'session:u1' });
     expect(session).not.toHaveProperty('password');
     await expect(
-      core.auth.resolveSession({ token: 'token:u1' }, { headers: {}, state: {} }),
+      core.auth.resolveSession({ token: 'session:u1' }, { headers: {}, state: {} }),
     ).resolves.not.toHaveProperty('password');
     await expect(
       core.auth.login({ email: guest.email, password: 'hash' }, context()),
-    ).resolves.toMatchObject({ token: 'token:u1' });
+    ).resolves.toMatchObject({ token: 'session:u1' });
     await expect(core.auth.login({ email: 'none', password: 'x' }, context())).rejects.toThrow();
     account.type = 'banned';
     await expect(
@@ -419,7 +437,7 @@ describe('verification, oauth and database handlers', () => {
     env.Users.rows.push({ ...guest, github: 'social' });
     await expect(
       env.core.oauth.authorize({ code: 'c', type: 'github' }, context()),
-    ).resolves.toMatchObject({ token: 'token:u1' });
+    ).resolves.toMatchObject({ token: 'session:u1' });
     env.services.oauth.authorize.mockResolvedValueOnce({
       id: 'new-social',
       email: 'x@example.com',
@@ -1224,7 +1242,7 @@ describe('password reset origin', () => {
     );
     const url = new URL(env.services.notification.passwordReset.mock.calls[0][1]);
     expect(url.origin).toBe('https://example.com');
-    expect(url.pathname).toBe('/ui/profile');
+    expect(url.pathname).toBe('/ui/reset-password');
   });
 
   it.each([undefined, 'file:///tmp/reset', 'https://user@server.example'])(
@@ -1236,7 +1254,96 @@ describe('password reset origin', () => {
         env.core.auth.requestPasswordReset({ email: guest.email }, context()),
       ).rejects.toThrow('SERVER_URL_REQUIRED');
       expect(env.services.notification.passwordReset).not.toHaveBeenCalled();
-      expect(env.services.token.sign).not.toHaveBeenCalled();
+      expect(env.services.passwordRecovery.issue).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('password recovery', () => {
+  it('issues a recovery-only credential and consumes it exactly once', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, password: 'hash:old' });
+
+    await env.core.auth.requestPasswordReset({ email: guest.email }, context());
+    const url = new URL(env.services.notification.passwordReset.mock.calls[0][1]);
+    const recoveryToken = url.searchParams.get('token')!;
+
+    expect(url.pathname).toBe('/ui/reset-password');
+    await expect(
+      env.core.auth.resolveSession({ token: recoveryToken }, context()),
+    ).resolves.toBeUndefined();
+
+    await env.core.auth.resetPassword({ token: recoveryToken, password: 'new' }, context());
+
+    expect(env.Users.rows[0]).toMatchObject({
+      password: 'hash:new',
+      passwordChangedAt: expect.any(Date),
+    });
+    await expect(
+      env.core.auth.resetPassword({ token: recoveryToken, password: 'again' }, context()),
+    ).rejects.toThrow('TOKEN_EXPIRED');
+  });
+
+  it('invalidates sessions issued before a password change but accepts new logins', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, password: 'hash:old' });
+
+    const login = await env.core.auth.login({ email: guest.email, password: 'old' }, context());
+
+    await env.core.auth.resetPassword(
+      { token: 'recovery:u1:hash:old', password: 'new' },
+      context(),
+    );
+
+    await expect(
+      env.core.auth.resolveSession({ token: login.token }, context()),
+    ).resolves.toBeUndefined();
+    await expect(
+      env.core.auth.login({ email: guest.email, password: 'new' }, context()),
+    ).resolves.toMatchObject({ objectId: 'u1', token: 'session:u1' });
+  });
+
+  it('rejects expired recovery credentials without changing the password', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, password: 'hash:old' });
+
+    await expect(
+      env.core.auth.resetPassword(
+        { token: 'recovery-expired:u1:hash:old', password: 'new' },
+        context(),
+      ),
+    ).rejects.toThrow('TOKEN_EXPIRED');
+    expect(env.Users.rows[0].password).toBe('hash:old');
+  });
+
+  it('does not accept a normal session token as a recovery credential', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, password: 'hash:old' });
+
+    await expect(
+      env.core.auth.resetPassword({ token: 'session:u1', password: 'new' }, context()),
+    ).rejects.toThrow('TOKEN_EXPIRED');
+    expect(env.Users.rows[0].password).toBe('hash:old');
+  });
+
+  it('leaves the account unchanged when email delivery fails and supports retry', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, password: 'hash:old' });
+    env.services.notification.passwordReset
+      .mockRejectedValueOnce(new Error('smtp unavailable'))
+      .mockResolvedValueOnce(undefined);
+
+    await expect(
+      env.core.auth.requestPasswordReset({ email: guest.email }, context()),
+    ).rejects.toThrow('smtp unavailable');
+    expect(env.Users.rows[0].password).toBe('hash:old');
+
+    await env.core.auth.requestPasswordReset({ email: guest.email }, context());
+    const retryToken = new URL(
+      env.services.notification.passwordReset.mock.calls[1][1],
+    ).searchParams.get('token')!;
+
+    await env.core.auth.resetPassword({ token: retryToken, password: 'new' }, context());
+    expect(env.Users.rows[0].password).toBe('hash:new');
+  });
 });

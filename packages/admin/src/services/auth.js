@@ -22,6 +22,13 @@ export const forgot = ({ email }) =>
     body: { email },
   });
 
+export const resetPassword = ({ token, password }) =>
+  request({
+    url: 'user/password',
+    method: 'POST',
+    body: { token, password },
+  });
+
 export const getUserInfo = async () => {
   try {
     return await request('token');

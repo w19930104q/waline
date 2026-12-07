@@ -13,7 +13,7 @@ import {
 } from '../utils/validation.js';
 
 export const createUserHandler = (runtime: CoreRuntime) => {
-  const { config, models, services } = runtime;
+  const { config, models, now, services } = runtime;
   const avatar = createAvatarFormatter(runtime);
 
   return {
@@ -165,6 +165,7 @@ export const createUserHandler = (runtime: CoreRuntime) => {
       if (data.password) {
         const passwordService = requiredCapability(services.password, 'password');
         data.password = await passwordService.hash(data.password);
+        data.passwordChangedAt = now();
       }
 
       if (!Object.keys(data).length) return;

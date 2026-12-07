@@ -1,11 +1,12 @@
 const MySQL = require('./mysql.js');
 const { toSqlOrder } = require('./order.js');
 
-const mapKeys = ({ insertedat, createdat, updatedat, ...item }) => {
+const mapKeys = ({ insertedat, createdat, updatedat, passwordchangedat, ...item }) => {
   const mapFields = {
     insertedAt: insertedat,
     createdAt: createdat,
     updatedAt: updatedat,
+    passwordChangedAt: passwordchangedat,
   };
 
   for (const field in mapFields) {
@@ -52,18 +53,37 @@ module.exports = class extends MySQL {
   }
 
   async add(data) {
-    ['insertedAt', 'createdAt', 'updatedAt']
-      .filter((key) => data[key])
+    Object.keys(data)
+      .filter((key) => /[A-Z]/u.test(key))
       .forEach((key) => {
         const val = data[key];
 
         data[key.toLowerCase()] =
-          val instanceof Date ? think.datetime(val, 'YYYY-MM-DD HH:mm:ss') : val;
+          val instanceof Date && key.endsWith('At')
+            ? think.datetime(val, 'YYYY-MM-DD HH:mm:ss')
+            : val;
         // oxlint-disable-next-line typescript/no-dynamic-delete
         delete data[key];
       });
 
     return super.add(data).then(mapKeys);
+  }
+
+  async update(data, where) {
+    const normalizedData = Object.fromEntries(
+      Object.entries(data).map(([key, value]) => [
+        /[A-Z]/u.test(key) ? key.toLowerCase() : key,
+        value,
+      ]),
+    );
+    const normalizedWhere = Object.fromEntries(
+      Object.entries(where).map(([key, value]) => [
+        /[A-Z]/u.test(key) ? key.toLowerCase() : key,
+        value,
+      ]),
+    );
+
+    return super.update(normalizedData, normalizedWhere);
   }
 
   async count(...args) {

@@ -31,7 +31,7 @@ const run = async () => {
       const qs = new URLSearchParams(location.search);
       const token = qs.get('token');
 
-      if (token) {
+      if (token && !location.pathname.endsWith('/ui/reset-password')) {
         resolve(token);
       }
     }),

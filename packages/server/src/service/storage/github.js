@@ -37,6 +37,7 @@ const CSV_HEADERS = {
     'display_name',
     'email',
     'password',
+    'passwordChangedAt',
     'type',
     'url',
     'avatar',
