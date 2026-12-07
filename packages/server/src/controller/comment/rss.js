@@ -103,11 +103,30 @@ module.exports = class extends BaseRest {
       where.pid = ['IN', parentIds];
     }
 
-    const comments = await this.modelInstance.select(where, {
+    const rows = await this.modelInstance.select(where, {
       desc: 'insertedAt',
       limit: safeLimit,
-      field: ['comment', 'insertedAt', 'link', 'nick', 'url', 'user_id'],
+      field: ['comment', 'insertedAt', 'link', 'nick', 'url', 'user_id', 'rid'],
     });
+
+    // A reply is only as visible as its root comment: replies whose root is
+    // hidden or gone must not leak into subscriptions.
+    const rootIds = [...new Set(rows.map(({ rid }) => rid).filter(Boolean))];
+    let comments = rows;
+
+    if (rootIds.length > 0) {
+      const roots = await this.modelInstance.select(
+        { objectId: ['IN', rootIds] },
+        { field: ['objectId', 'status'] },
+      );
+      const visibleRoots = new Set(
+        roots
+          .filter(({ status }) => !['waiting', 'spam'].includes(status ?? ''))
+          .map(({ objectId }) => String(objectId)),
+      );
+
+      comments = rows.filter((comment) => !comment.rid || visibleRoots.has(String(comment.rid)));
+    }
 
     const userModel = this.getModel('Users');
     const userIds = [...new Set(comments.map(({ user_id }) => user_id).filter(Boolean))];

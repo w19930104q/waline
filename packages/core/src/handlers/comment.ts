@@ -11,6 +11,7 @@ import {
   stringList,
   requiredRecord,
 } from '../utils/validation.js';
+import { createCommentRepairHandler } from './comment-repair.js';
 
 const optionalReplyId = (value: unknown, field: 'pid' | 'rid'): string | number | undefined => {
   if (value === undefined || typeof value === 'string') return value;
@@ -19,9 +20,44 @@ const optionalReplyId = (value: unknown, field: 'pid' | 'rid'): string | number 
   return badRequest({ field, rule: 'stringOrPositiveInteger' });
 };
 
+const isPublic = ({ status }: WalineComment): boolean =>
+  !['waiting', 'spam'].includes(status ?? '');
+
 export const createCommentHandler = (runtime: CoreRuntime) => {
   const { config, hook, logger, models, now, random, services } = runtime;
   const formatComment = createCommentFormatter(runtime);
+
+  // A reply is only as visible as its root comment: once the root is hidden or
+  // gone, the reply must disappear from recent lists and subscriptions too,
+  // matching what the thread view already does.
+  const filterByRootVisibility = async (
+    rows: WalineComment[],
+    ctx: WalineContext,
+  ): Promise<WalineComment[]> => {
+    const current = currentUser(ctx);
+    const rootIds = [
+      ...new Set(
+        rows
+          .map(({ rid }) => rid)
+          .filter((id): id is string | number => id !== undefined && id !== null),
+      ),
+    ];
+
+    if (!rootIds.length) return rows;
+
+    const roots = await models.Comment.select({ objectId: ['IN', rootIds] });
+    const visibleRoots = new Set(
+      roots
+        .filter(
+          (root) => isPublic(root) || (current !== undefined && root.user_id === current.objectId),
+        )
+        .map(({ objectId }) => String(objectId)),
+    );
+
+    return rows.filter(
+      ({ rid }) => rid === undefined || rid === null || visibleRoots.has(String(rid)),
+    );
+  };
 
   return {
     async list(
@@ -159,12 +195,15 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         desc: 'insertedAt',
         limit: count,
       });
+      const visibleRows = await filterByRootVisibility(rows, ctx);
       const ids = [
-        ...new Set(rows.map(({ user_id }) => user_id).filter((id): id is string => Boolean(id))),
+        ...new Set(
+          visibleRows.map(({ user_id }) => user_id).filter((id): id is string => Boolean(id)),
+        ),
       ];
       const users = ids.length ? await models.Users.select({ objectId: ['IN', ids] }) : [];
 
-      return Promise.all(rows.map((item) => formatComment(item, ctx, users)));
+      return Promise.all(visibleRows.map((item) => formatComment(item, ctx, users)));
     },
 
     async listForAdmin(
@@ -268,13 +307,32 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         forbidden();
       }
 
+      // Reply relationships are anchored to the parent comment: the parent must
+      // exist on the same page, and the root id always follows the parent's
+      // version, so a reply can never point at another page's discussion.
+      let parent: WalineComment | undefined;
+
+      if (pid !== undefined) {
+        [parent] = await models.Comment.select({ objectId: pid });
+        if (!parent) badRequest({ field: 'pid', rule: 'exists' });
+        if (parent.url !== url) badRequest({ field: 'pid', rule: 'samePage' });
+      } else if (rid !== undefined) {
+        badRequest({ field: 'rid', rule: 'requiresParent' });
+      }
+
+      const rootId = parent ? (parent.rid ?? parent.objectId) : undefined;
+
+      if (parent && rid !== undefined && String(rid) !== String(rootId)) {
+        badRequest({ field: 'rid', rule: 'matchesParentRoot' });
+      }
+
       const data: Partial<WalineComment> = {
         comment: rawComment,
         link: input.link,
         mail: input.mail,
         nick: input.nick,
         pid,
-        rid,
+        rid: rootId,
         ua: input.ua,
         url,
         ip: ctx.ip,
@@ -332,12 +390,10 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
       }
 
       const saved = await models.Comment.add(data);
-      let parent: WalineComment | undefined, parentUser: WalineUser | undefined;
-      if (data.pid) {
-        [parent] = await models.Comment.select({ objectId: data.pid });
-        if (parent?.user_id) {
-          [parentUser] = await models.Users.select({ objectId: parent.user_id });
-        }
+      let parentUser: WalineUser | undefined;
+
+      if (parent?.user_id) {
+        [parentUser] = await models.Users.select({ objectId: parent.user_id });
       }
 
       await services.webhook?.emit('new_comment', {
@@ -470,5 +526,7 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
       });
       await hook('postDelete', id, undefined, ctx);
     },
+
+    repair: createCommentRepairHandler(runtime),
   };
 };

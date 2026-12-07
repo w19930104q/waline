@@ -939,6 +939,14 @@ describe('comment handler', () => {
     expect(words.Comment.rows[0].status).toBe('spam');
 
     const approved = setup({ hooks: { preSave: [hookMock()], postSave: hookMock() } });
+    approved.Comment.rows.push({
+      objectId: 'parent',
+      comment: 'parent',
+      url: '/',
+      mail: 'parent@example.com',
+      status: 'approved',
+      insertedAt: new Date(),
+    });
     const saved = await approved.core.comment.create(
       {
         comment: 'hello',
@@ -956,12 +964,12 @@ describe('comment handler', () => {
     expect(approved.services.webhook.emit).toHaveBeenCalled();
     expect(approved.services.notification.send).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'administrator' }),
-      undefined,
+      expect.objectContaining({ objectId: 'parent' }),
     );
     const noIp = context();
     noIp.ip = undefined;
     await approved.core.comment.create(
-      { comment: 'no ip', url: '/', pid: 'missing' },
+      { comment: 'no ip', url: '/', pid: 'parent' },
       { ...noIp, state: { ...noIp.state, deprecated: true } },
     );
     const audited = setup({ config: { audit: true } });
@@ -1071,6 +1079,328 @@ describe('comment handler', () => {
       insertedAt: new Date(),
     });
     await env.core.comment.remove({ objectId: 'admin-delete' }, context(administrator));
+  });
+});
+
+describe('reply graph rules', () => {
+  const seedPages = (env: ReturnType<typeof setup>) => {
+    env.Comment.rows.push(
+      {
+        objectId: 'root-a',
+        comment: 'root a',
+        url: '/a',
+        nick: 'RootA',
+        status: 'approved',
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'root-b',
+        comment: 'root b',
+        url: '/b',
+        nick: 'RootB',
+        status: 'approved',
+        insertedAt: '2026-01-01',
+      },
+    );
+  };
+
+  it('rejects cross-page and dangling replies, then accepts a corrected retry', async () => {
+    const env = setup();
+    seedPages(env);
+
+    await expect(
+      env.core.comment.create(
+        { comment: 'cross page', url: '/a', pid: 'root-b', rid: 'root-b' },
+        context(),
+      ),
+    ).rejects.toThrow('VALIDATION_ERROR');
+    await expect(
+      env.core.comment.create({ comment: 'missing parent', url: '/a', pid: 'gone' }, context()),
+    ).rejects.toThrow('VALIDATION_ERROR');
+    await expect(
+      env.core.comment.create(
+        { comment: 'conflict', url: '/a', pid: 'root-a', rid: 'root-b' },
+        context(),
+      ),
+    ).rejects.toThrow('VALIDATION_ERROR');
+    await expect(
+      env.core.comment.create({ comment: 'no parent', url: '/a', rid: 'root-a' }, context()),
+    ).rejects.toThrow('VALIDATION_ERROR');
+    expect(env.Comment.rows).toHaveLength(2);
+
+    const reply = await env.core.comment.create(
+      { comment: 'retry', url: '/a', pid: 'root-a' },
+      context(),
+    );
+    expect(reply).toMatchObject({ pid: 'root-a', rid: 'root-a' });
+
+    const { data } = await env.core.comment.list({ path: '/a' }, context());
+    expect(data).toHaveLength(1);
+    expect(data[0].children).toEqual([
+      expect.objectContaining({
+        pid: 'root-a',
+        rid: 'root-a',
+        reply_user: expect.objectContaining({ nick: 'RootA' }),
+      }),
+    ]);
+    const other = await env.core.comment.list({ path: '/b' }, context());
+    expect(other.data[0].children).toHaveLength(0);
+  });
+
+  it('derives the root from the parent when rid is omitted', async () => {
+    const env = setup();
+    seedPages(env);
+    await env.core.comment.create(
+      { comment: 'child', url: '/a', pid: 'root-a', rid: 'root-a' },
+      context(administrator),
+    );
+    const child = env.Comment.rows.find(({ comment }) => comment === 'child')!;
+    const nested = await env.core.comment.create(
+      { comment: 'nested', url: '/a', pid: child.objectId },
+      context(administrator),
+    );
+    expect(nested).toMatchObject({ pid: child.objectId, rid: 'root-a' });
+  });
+
+  it('hides replies of hidden roots from recent lists until the root returns', async () => {
+    const env = setup();
+    seedPages(env);
+    const reply = await env.core.comment.create(
+      { comment: 'child', url: '/a', pid: 'root-a', rid: 'root-a' },
+      context(administrator),
+    );
+
+    const before = await env.core.comment.listRecent({ count: 10 }, context());
+    expect(before.map(({ objectId }) => objectId)).toContain(reply.objectId);
+
+    await env.core.comment.update(
+      { objectId: 'root-a', data: { status: 'waiting' } },
+      context(administrator),
+    );
+    const thread = await env.core.comment.list({ path: '/a' }, context());
+    expect(thread.data).toHaveLength(0);
+    const recent = await env.core.comment.listRecent({ count: 10 }, context());
+    expect(recent.map(({ objectId }) => objectId)).toStrictEqual(['root-b']);
+
+    await env.core.comment.update(
+      { objectId: 'root-a', data: { status: 'approved' } },
+      context(administrator),
+    );
+    const restored = await env.core.comment.listRecent({ count: 10 }, context());
+    expect(restored.map(({ objectId }) => objectId)).toStrictEqual(
+      before.map(({ objectId }) => objectId),
+    );
+  });
+
+  it('keeps own replies to hidden roots visible to their author', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest });
+    env.Comment.rows.push(
+      {
+        objectId: 'root',
+        comment: 'root',
+        url: '/a',
+        status: 'waiting',
+        user_id: guest.objectId,
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'child',
+        comment: 'child',
+        url: '/a',
+        pid: 'root',
+        rid: 'root',
+        status: 'approved',
+        user_id: guest.objectId,
+        insertedAt: '2026-01-02',
+      },
+    );
+    await expect(env.core.comment.listRecent({ count: 10 }, context())).resolves.toHaveLength(0);
+    await expect(env.core.comment.listRecent({ count: 10 }, context(guest))).resolves.toHaveLength(
+      2,
+    );
+  });
+
+  it('repairs a page in resumable batches without touching other pages', async () => {
+    const env = setup();
+    env.Comment.rows.push(
+      {
+        objectId: 'root-a',
+        comment: 'root a',
+        url: '/a',
+        status: 'approved',
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'reply-ok',
+        comment: 'ok',
+        url: '/a',
+        pid: 'root-a',
+        rid: 'root-a',
+        status: 'approved',
+        insertedAt: '2026-01-02',
+      },
+      {
+        objectId: 'reply-cross',
+        comment: 'cross',
+        url: '/a',
+        pid: 'root-b',
+        rid: 'root-b',
+        status: 'approved',
+        insertedAt: '2026-01-03',
+      },
+      {
+        objectId: 'reply-orphan',
+        comment: 'orphan',
+        url: '/a',
+        pid: 'gone',
+        rid: 'gone',
+        status: 'approved',
+        insertedAt: '2026-01-04',
+      },
+      {
+        objectId: 'reply-conflict',
+        comment: 'conflict',
+        url: '/a',
+        pid: 'reply-ok',
+        rid: 'wrong',
+        status: 'approved',
+        insertedAt: '2026-01-05',
+      },
+      {
+        objectId: 'reply-dangling',
+        comment: 'dangling',
+        url: '/a',
+        rid: 'root-a',
+        status: 'approved',
+        insertedAt: '2026-01-06',
+      },
+      {
+        objectId: 'bad-parent',
+        comment: 'bad parent',
+        url: '/a',
+        pid: 'gone',
+        rid: 'root-b',
+        status: 'approved',
+        insertedAt: '2026-01-07',
+      },
+      {
+        objectId: 'bad-child',
+        comment: 'bad child',
+        url: '/a',
+        pid: 'bad-parent',
+        rid: 'root-b',
+        status: 'approved',
+        insertedAt: '2026-01-08',
+      },
+      {
+        objectId: 'chain-parent',
+        comment: 'chain parent',
+        url: '/a',
+        pid: 'root-a',
+        rid: 'stale-root',
+        status: 'approved',
+        insertedAt: '2026-01-09',
+      },
+      {
+        objectId: 'chain-child',
+        comment: 'chain child',
+        url: '/a',
+        pid: 'chain-parent',
+        rid: 'stale-root',
+        status: 'approved',
+        insertedAt: '2026-01-10',
+      },
+      {
+        objectId: 'root-b',
+        comment: 'root b',
+        url: '/b',
+        status: 'approved',
+        insertedAt: '2026-01-01',
+      },
+      {
+        objectId: 'reply-b',
+        comment: 'b',
+        url: '/b',
+        pid: 'root-b',
+        rid: 'root-b',
+        status: 'approved',
+        insertedAt: '2026-01-02',
+      },
+    );
+
+    await expect(env.core.comment.repair({ url: '/a' }, context())).rejects.toThrow();
+    await expect(env.core.comment.repair({ url: '/a' }, context(guest))).rejects.toThrow();
+    await expect(
+      env.core.comment.repair({ url: '/a', offset: -1 }, context(administrator)),
+    ).rejects.toThrow('VALIDATION_ERROR');
+
+    const first = await env.core.comment.repair({ url: '/a', limit: 3 }, context(administrator));
+    expect(first).toMatchObject({ done: false, offset: 0, nextOffset: 3, scanned: 3 });
+    const second = await env.core.comment.repair(
+      { url: '/a', offset: first.nextOffset, limit: 3 },
+      context(administrator),
+    );
+    expect(second).toMatchObject({ done: false, offset: 3, nextOffset: 6, scanned: 3 });
+    const third = await env.core.comment.repair(
+      { url: '/a', offset: second.nextOffset, limit: 3 },
+      context(administrator),
+    );
+    expect(third).toMatchObject({ done: false, offset: 6, nextOffset: 9, scanned: 3 });
+    const fourth = await env.core.comment.repair(
+      { url: '/a', offset: third.nextOffset, limit: 3 },
+      context(administrator),
+    );
+    expect(fourth).toMatchObject({ done: true, offset: 9, scanned: 1 });
+    const batches = [first, second, third, fourth];
+
+    const repaired = batches.flatMap((batch) => batch.repaired);
+    const quarantined = batches.flatMap((batch) => batch.quarantined);
+    expect(repaired).toStrictEqual([
+      { objectId: 'reply-conflict', rid: 'root-a' },
+      { objectId: 'chain-parent', rid: 'root-a' },
+      { objectId: 'chain-child', rid: 'root-a' },
+    ]);
+    expect(quarantined).toStrictEqual(
+      expect.arrayContaining([
+        { objectId: 'reply-cross', reason: 'cross-page-parent' },
+        { objectId: 'reply-orphan', reason: 'parent-missing' },
+        { objectId: 'reply-dangling', reason: 'parent-missing' },
+        { objectId: 'bad-parent', reason: 'parent-missing' },
+        { objectId: 'bad-child', reason: 'cross-page-root' },
+      ]),
+    );
+
+    const byId = (id: string) => env.Comment.rows.find((row) => row.objectId === id)!;
+    expect(byId('reply-cross')).toMatchObject({
+      status: 'waiting',
+      quarantine: 'cross-page-parent',
+    });
+    expect(byId('reply-orphan')).toMatchObject({ status: 'waiting', quarantine: 'parent-missing' });
+    expect(byId('reply-conflict')).toMatchObject({ rid: 'root-a', status: 'approved' });
+    expect(byId('reply-ok')).toMatchObject({ rid: 'root-a', status: 'approved' });
+
+    // Cleaning page /a must not touch page /b's discussion.
+    expect(byId('root-b')).toMatchObject({ status: 'approved' });
+    expect(byId('reply-b')).toMatchObject({ status: 'approved', rid: 'root-b' });
+
+    // Quarantined replies no longer leak into recent lists.
+    const recent = await env.core.comment.listRecent({ count: 20 }, context());
+    const recentIds = recent.map(({ objectId }) => objectId);
+    expect(recentIds).toEqual(
+      expect.arrayContaining(['root-a', 'root-b', 'reply-ok', 'reply-conflict', 'reply-b']),
+    );
+    expect(recentIds).not.toContain('reply-cross');
+    expect(recentIds).not.toContain('reply-orphan');
+
+    // A resumed run over the same page is idempotent.
+    const again = await env.core.comment.repair({ url: '/a' }, context(administrator));
+    expect(again.done).toBe(true);
+    expect(again.repaired).toStrictEqual([]);
+    expect(byId('reply-cross')).toMatchObject({
+      status: 'waiting',
+      quarantine: 'cross-page-parent',
+    });
   });
 });
 
