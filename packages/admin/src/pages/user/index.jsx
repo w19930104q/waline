@@ -9,10 +9,13 @@ import * as Icons from '../../components/icon';
 import Paginator from '../../components/Paginator.jsx';
 import { getUserList, updateUser, deleteUser } from '../../services/user.js';
 import { buildAvatar } from '../manage-comments/utils.js';
+import AnonymizeDialog from './AnonymizeDialog.jsx';
 
 export default function User() {
   const currentUser = useSelector((state) => state.user);
   const { t } = useTranslation();
+  const [anonymizeUser, setAnonymizeUser] = useState(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [list, setList] = useState({
     page: 1,
     totalPages: 0,
@@ -23,7 +26,7 @@ export default function User() {
 
   useEffect(() => {
     getUserList({ page: list.page }).then((data) => setList((list) => ({ ...list, ...data })));
-  }, [list.page]);
+  }, [list.page, refreshKey]);
 
   const createActions = (user) =>
     [
@@ -80,23 +83,38 @@ export default function User() {
         },
       },
       {
-        key: 'delete',
-        name: t('delete'),
-        show: user.objectId !== currentUser.objectId,
+        key: 'disable',
+        name: user.type?.startsWith('verify:') ? t('delete') : t('disable account'),
+        show: user.objectId !== currentUser?.objectId,
         async action(event) {
           event.preventDefault();
 
-          if (!confirm(t('delete user confirm'))) {
+          const pendingVerification = user.type?.startsWith('verify:');
+          if (!confirm(t(pendingVerification ? 'delete user confirm' : 'disable user confirm'))) {
             return;
           }
 
           await deleteUser({
             id: user.objectId,
           });
-          setList({
-            ...list,
-            data: list.data.filter(({ objectId }) => objectId !== user.objectId),
-          });
+
+          if (pendingVerification) {
+            setList({
+              ...list,
+              data: list.data.filter(({ objectId }) => objectId !== user.objectId),
+            });
+          } else {
+            setRefreshKey((key) => key + 1);
+          }
+        },
+      },
+      {
+        key: 'anonymize',
+        name: user.type === 'anonymized' ? t('view anonymization') : t('anonymize data'),
+        show: user.objectId !== currentUser?.objectId && user.type !== 'administrator',
+        async action(event) {
+          event.preventDefault();
+          setAnonymizeUser(user);
         },
       },
     ].filter(({ show }) => show);
@@ -238,6 +256,12 @@ export default function User() {
           </main>
         </div>
       </div>
+      <AnonymizeDialog
+        user={anonymizeUser}
+        open={Boolean(anonymizeUser)}
+        onClose={() => setAnonymizeUser(null)}
+        onCompleted={() => setRefreshKey((key) => key + 1)}
+      />
     </>
   );
 }

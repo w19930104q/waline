@@ -1064,3 +1064,245 @@ button.operate-reply {
 .spoiler:focus {
   background-color: #0000;
 }
+
+.anonymize-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  background: rgb(20 24 31 / 48%);
+}
+
+.anonymize-modal {
+  display: flex;
+  width: min(920px, 100%);
+  max-height: min(86vh, 900px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e3e3df;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgb(0 0 0 / 24%);
+}
+
+.anonymize-modal-header,
+.anonymize-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 24px;
+  border-bottom: 1px solid #ececea;
+}
+
+.anonymize-modal-footer {
+  border-top: 1px solid #ececea;
+  border-bottom: 0;
+  background: #fafaf8;
+}
+
+.anonymize-modal-header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.anonymize-modal-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #666;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.anonymize-modal-close:hover:not(:disabled) {
+  background: #f1f1ee;
+}
+
+.anonymize-modal-body {
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+
+.anonymize-preview-grid,
+.anonymize-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.anonymize-columns {
+  margin-top: 16px;
+}
+
+.anonymize-preview-card,
+.anonymize-column {
+  padding: 16px;
+  border: 1px solid #e7e7e2;
+  border-radius: 10px;
+  background: #fcfcfa;
+}
+
+.anonymize-clear {
+  border-color: #f0d6d2;
+  background: #fff8f7;
+}
+
+.anonymize-keep {
+  border-color: #d8ead9;
+  background: #f7fbf7;
+}
+
+.anonymize-modal h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.anonymize-modal ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.anonymize-modal li {
+  margin: 6px 0;
+  line-height: 1.6;
+}
+
+.anonymize-muted {
+  color: #777;
+}
+
+.anonymize-success {
+  color: #24703a;
+  font-weight: 600;
+}
+
+.anonymize-alert {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #e6b4ae;
+  border-radius: 8px;
+  background: #fff1ef;
+  color: #9d2f25;
+  line-height: 1.5;
+}
+
+.anonymize-alert.inline {
+  margin: 8px 0 0;
+}
+
+.anonymize-warning-list {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid #ead9a8;
+  border-radius: 10px;
+  background: #fffaeb;
+}
+
+.anonymize-field-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.anonymize-field-chips code {
+  padding: 3px 7px;
+  border: 1px solid #e5d2cf;
+  border-radius: 999px;
+  background: #fff;
+  color: #8a3b32;
+  font-size: 12px;
+}
+
+.anonymize-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.anonymize-checkbox input {
+  margin-top: 4px;
+}
+
+.anonymize-progress-block {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #e3e3df;
+  border-radius: 10px;
+  background: #fafaf8;
+}
+
+.anonymize-progress {
+  appearance: none;
+
+  height: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: #e8e8e3;
+}
+
+.anonymize-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: #e8e8e3;
+}
+
+.anonymize-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2f7cf6, #49b6a6);
+}
+
+.anonymize-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2f7cf6, #49b6a6);
+}
+
+.anonymize-progress-text {
+  margin: 10px 0 0;
+  color: #555;
+  font-size: 13px;
+}
+
+.anonymize-start {
+  min-width: 148px;
+}
+
+button.operate-anonymize {
+  color: #1f6feb;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .anonymize-modal-backdrop {
+    padding: 0;
+  }
+
+  .anonymize-modal {
+    max-height: 100vh;
+    border-radius: 0;
+  }
+
+  .anonymize-preview-grid,
+  .anonymize-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .anonymize-modal-header,
+  .anonymize-modal-footer,
+  .anonymize-modal-body {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}

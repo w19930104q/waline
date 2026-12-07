@@ -77,10 +77,12 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         ...new Set(
           [...roots, ...children]
             .map(({ user_id }) => user_id)
-            .filter((id): id is string => Boolean(id)),
+            .filter((id): id is string | number => id !== undefined && id !== null && id !== ''),
         ),
       ];
-      const users = ids.length ? await models.Users.select({ objectId: ['IN', ids] }) : [];
+      const users = ids.length
+        ? await models.Users.select({ objectId: ['IN', ids as string[]] })
+        : [];
       const comments = [...roots, ...children];
 
       if (Array.isArray(config.levels)) {
@@ -160,9 +162,15 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
         limit: count,
       });
       const ids = [
-        ...new Set(rows.map(({ user_id }) => user_id).filter((id): id is string => Boolean(id))),
+        ...new Set(
+          rows
+            .map(({ user_id }) => user_id)
+            .filter((id): id is string | number => id !== undefined && id !== null && id !== ''),
+        ),
       ];
-      const users = ids.length ? await models.Users.select({ objectId: ['IN', ids] }) : [];
+      const users = ids.length
+        ? await models.Users.select({ objectId: ['IN', ids as string[]] })
+        : [];
 
       return Promise.all(rows.map((item) => formatComment(item, ctx, users)));
     },
@@ -336,7 +344,7 @@ export const createCommentHandler = (runtime: CoreRuntime) => {
       if (data.pid) {
         [parent] = await models.Comment.select({ objectId: data.pid });
         if (parent?.user_id) {
-          [parentUser] = await models.Users.select({ objectId: parent.user_id });
+          [parentUser] = await models.Users.select({ objectId: parent.user_id as string });
         }
       }
 

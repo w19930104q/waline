@@ -1,3 +1,4 @@
+import { createAnonymizeHandler } from './handlers/anonymize.js';
 import { createAuthHandler } from './handlers/auth.js';
 import { createCommentHandler } from './handlers/comment.js';
 import { createCounterHandler } from './handlers/counter.js';
@@ -49,9 +50,11 @@ export const createWalineCore = (options: CreateWalineCoreOptions) => {
     now: () => services.clock?.now() ?? new Date(),
     random: () => services.random?.value() ?? Math.random(),
     hook,
+    anonymizationJobs: options.anonymizationJobs,
   };
 
   return Object.freeze({
+    anonymize: Object.freeze(createAnonymizeHandler(runtime)),
     comment: Object.freeze(createCommentHandler(runtime)),
     counter: Object.freeze(createCounterHandler(runtime)),
     user: Object.freeze(createUserHandler(runtime)),

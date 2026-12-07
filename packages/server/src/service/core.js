@@ -4,6 +4,7 @@ const parser = require('ua-parser-js');
 
 const { createWalineCore } = require('@waline/core');
 const { getMarkdownParser } = require('./markdown/index.js');
+const DbAnonymizationJobStore = require('./anonymization-job-store.js');
 
 module.exports = class extends think.Service {
   create(controller) {
@@ -30,6 +31,7 @@ module.exports = class extends think.Service {
         Users: model('Users'),
         get: model,
       },
+      anonymizationJobs: new DbAnonymizationJobStore(controller),
       config: {
         ...controller.config(),
         serverUrl: process.env.SERVER_URL,
@@ -44,8 +46,12 @@ module.exports = class extends think.Service {
       logger: think.logger,
       services: {
         token: {
-          sign: (subject) => jwt.sign(subject, controller.config('jwtKey')),
-          verify: (token) => jwt.verify(token, controller.config('jwtKey')),
+          sign: (subject) => jwt.sign(String(subject), controller.config('jwtKey')),
+          verify: (token) => {
+            const decoded = jwt.verify(token, controller.config('jwtKey'));
+
+            return typeof decoded === 'string' ? decoded : decoded?.sub;
+          },
         },
         password: {
           hash: async (value) => controller.hashPassword(value),

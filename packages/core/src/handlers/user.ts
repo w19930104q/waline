@@ -38,8 +38,10 @@ export const createUserHandler = (runtime: CoreRuntime) => {
         const top = counts.slice(0, pageSize);
         const ids = top
           .map((item) => item.user_id)
-          .filter((id): id is string => typeof id === 'string');
-        const accounts = ids.length ? await models.Users.select({ objectId: ['IN', ids] }) : [];
+          .filter((id): id is string | number => id !== undefined && id !== null && id !== '');
+        const accounts = ids.length
+          ? await models.Users.select({ objectId: ['IN', ids as string[]] })
+          : [];
         const result: Record<string, unknown>[] = [];
 
         for (const item of top) {
@@ -182,7 +184,9 @@ export const createUserHandler = (runtime: CoreRuntime) => {
 
       if (target.type.startsWith('verify:')) {
         await models.Users.delete({ objectId: input.objectId });
-      } else {
+      } else if (target.type !== 'anonymized') {
+        // Anonymization is a separate data-erasure workflow. Disabling an
+        // already anonymized account must not turn its audit state into a ban.
         await models.Users.update({ type: 'banned' }, { objectId: input.objectId });
       }
     },

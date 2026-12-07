@@ -62,3 +62,16 @@ CREATE TABLE `wl_Users` (
   `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) CHARSET=utf8mb4;
+
+CREATE TABLE `wl_AnonymizationJob` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `jobId` varchar(64) NOT NULL,
+  `userId` varchar(64) DEFAULT NULL,
+  `status` varchar(32) NOT NULL,
+  `payload` mediumtext NOT NULL,
+  `createdAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `idx_anonymization_job_id` (`jobId`),
+  INDEX `idx_anonymization_job_user` (`userId`)
+) CHARSET=utf8mb4;

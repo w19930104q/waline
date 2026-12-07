@@ -72,12 +72,105 @@ export interface WalineComment extends BaseEntity<string | number> {
   rid?: string | number;
   ua?: string;
   ip?: string;
-  user_id?: string;
+  user_id?: string | number;
   status?: string;
   sticky?: boolean | string | number;
   like?: number;
   insertedAt: Date | string;
   [key: string]: unknown;
+}
+
+export type AnonymizationJobStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed';
+
+export type AnonymizationJobPhase = 'account' | 'comments' | 'mentions' | 'audit' | 'done';
+
+export interface AnonymizationPreviewTarget {
+  objectId: string | number;
+  displayName?: string;
+  email: string;
+  type: string;
+  label?: string;
+  hasAvatar: boolean;
+}
+
+export interface AnonymizationPreview {
+  userId: string | number;
+  anonymousName: string;
+  target: AnonymizationPreviewTarget;
+  candidateIds: (string | number)[];
+  candidates: {
+    total: number;
+    linkedByUserId: number;
+    matchedByEmail: number;
+    statuses: {
+      approved: number;
+      waiting: number;
+      spam: number;
+      other: number;
+    };
+    urls: string[];
+    contentPiiMatches: number;
+    staleProfileRows: number;
+    crossCommentMentions: number;
+  };
+  mentionIds: (string | number)[];
+  willClear: {
+    account: string[];
+    comments: string[];
+    commentBodyPii?: string[];
+    derivedDisplays: string[];
+  };
+  preserved: string[];
+  preserveAuditMetadata: boolean;
+  redactContent: boolean;
+  alreadyAnonymized: boolean;
+  warnings: string[];
+}
+
+export interface AnonymizationJobProgress {
+  processed: number;
+  total: number;
+  percent: number;
+  phase: AnonymizationJobPhase;
+}
+
+export interface AnonymizationJob {
+  id: string;
+  userId: string | number;
+  operatorId?: string | number;
+  status: AnonymizationJobStatus;
+  phase: AnonymizationJobPhase;
+  batchSize: number;
+  preserveAuditMetadata: boolean;
+  redactContent: boolean;
+  candidateIds: (string | number)[];
+  cursor: number;
+  mentionIds: (string | number)[];
+  mentionCursor: number;
+  mentionPatterns?: { from: string; to: string }[];
+  accountCompleted: boolean;
+  auditCompleted: boolean;
+  clearedComments: number;
+  counts: {
+    comments: number;
+    accountFields: number;
+    clearedComments: number;
+    contentRedactedComments: number;
+  };
+  preview: AnonymizationPreview;
+  progress: AnonymizationJobProgress;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  completedAt?: string;
+}
+
+export interface AnonymizationJobStore {
+  create(job: AnonymizationJob): Promise<AnonymizationJob>;
+  get(id: string): Promise<AnonymizationJob | undefined>;
+  update(id: string, patch: Partial<AnonymizationJob>): Promise<AnonymizationJob>;
+  findLatestByUser?(userId: string | number): Promise<AnonymizationJob | undefined>;
 }
 
 export interface WalineCounter extends BaseEntity {
@@ -227,4 +320,5 @@ export interface CreateWalineCoreOptions {
   services?: WalineServices;
   hooks?: WalineHooks;
   logger?: Partial<WalineLogger>;
+  anonymizationJobs?: AnonymizationJobStore;
 }

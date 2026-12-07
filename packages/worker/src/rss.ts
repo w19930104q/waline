@@ -62,7 +62,7 @@ export const renderFeed = async ({
   }
 
   const comments = await models.Comment.select(where, { desc: 'insertedAt', limit });
-  const ids = [...new Set(comments.flatMap(({ user_id }) => (user_id ? [user_id] : [])))];
+  const ids = [...new Set(comments.flatMap(({ user_id }) => (user_id ? [String(user_id)] : [])))];
   const users = ids.length
     ? await models.Users.select({ objectId: ['IN', ids] }, { field: ['display_name'] })
     : [];
@@ -73,7 +73,8 @@ export const renderFeed = async ({
   const items = await Promise.all(
     comments.map(async (comment) => {
       const author =
-        [displayNames.get(comment.user_id ?? ''), comment.nick].find(Boolean) ?? 'Anonymous';
+        [displayNames.get(String(comment.user_id ?? '')), comment.nick].find(Boolean) ??
+        'Anonymous';
       const itemTitle = `${author} commented${comment.url ? ` on ${comment.url}` : ''}`;
       const body = comment.comment || '';
       const description = markdown ? await markdown.render(body) : body;

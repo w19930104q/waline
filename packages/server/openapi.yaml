@@ -552,6 +552,152 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/anonymize/preview:
+    get:
+      operationId: previewAnonymization
+      tags: [Anonymization]
+      summary: Preview account and comment anonymization
+      description: |
+        Returns the affected account, comment count, status and URL distribution,
+        fields that will be cleared, references that will be preserved and
+        optional content redaction behavior. Requires an administrator token.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+        - name: userId
+          in: query
+          required: true
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+          description: User object ID.
+        - name: preserveAuditMetadata
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: redactContent
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/anonymize/jobs:
+    get:
+      operationId: getAnonymizationJob
+      tags: [Anonymization]
+      summary: Get an anonymization checkpoint job
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+        - name: jobId
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            oneOf:
+              - type: string
+              - type: integer
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createAnonymizationJob
+      tags: [Anonymization]
+      summary: Create a resumable anonymization job
+      description: |
+        Snapshots candidate comment IDs and creates a durable batch checkpoint.
+        The job is advanced with `/api/anonymize/step`; interrupted jobs can be
+        resumed by calling step again with the same job ID.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                batchSize:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 5
+                preserveAuditMetadata:
+                  type: boolean
+                  default: true
+                redactContent:
+                  type: boolean
+                  default: true
+                forceNew:
+                  type: boolean
+                  default: false
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/anonymize/step:
+    post:
+      operationId: stepAnonymizationJob
+      tags: [Anonymization]
+      summary: Advance one anonymization checkpoint batch
+      description: |
+        Processes one account stage, comment batch, cross-mention batch or audit
+        finalization step. Each completed batch is persisted before the response
+        returns, so a crashed or interrupted process can resume safely.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Lang'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId]
+              properties:
+                jobId:
+                  type: string
+                batchSize:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/article:
     get:
       operationId: getArticleCounter

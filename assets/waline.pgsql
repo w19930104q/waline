@@ -70,3 +70,18 @@ CREATE TABLE wl_users (
   updatedAt timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
 ) ;
+
+CREATE SEQUENCE wl_anonymization_job_seq;
+
+CREATE TABLE wl_AnonymizationJob (
+  id int check (id > 0) NOT NULL DEFAULT NEXTVAL ('wl_anonymization_job_seq'),
+  "jobId" varchar(64) NOT NULL UNIQUE,
+  "userId" varchar(64),
+  status varchar(32) NOT NULL,
+  payload jsonb NOT NULL,
+  "createdAt" timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+);
+
+CREATE INDEX idx_anonymization_job_user ON wl_AnonymizationJob ("userId");

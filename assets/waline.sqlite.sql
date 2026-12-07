@@ -59,4 +59,15 @@ CREATE TABLE IF NOT EXISTS "wl_Users" (
 	"updatedAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
 	PRIMARY KEY("id" AUTOINCREMENT)
 );
+CREATE TABLE IF NOT EXISTS "wl_AnonymizationJob" (
+	"id"	INTEGER,
+	"jobId"	TEXT NOT NULL UNIQUE,
+	"userId"	TEXT,
+	"status"	TEXT NOT NULL,
+	"payload"	TEXT NOT NULL,
+	"createdAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
+	"updatedAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
+	PRIMARY KEY("id" AUTOINCREMENT)
+);
+CREATE INDEX IF NOT EXISTS "idx_anonymization_job_user" ON "wl_AnonymizationJob" ("userId");
 COMMIT;

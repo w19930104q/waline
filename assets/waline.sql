@@ -103,6 +103,21 @@ CREATE TABLE `wl_Users` (
 
 
 
+CREATE TABLE `wl_AnonymizationJob` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `jobId` varchar(64) NOT NULL,
+  `userId` varchar(64) DEFAULT NULL,
+  `status` varchar(32) NOT NULL,
+  `payload` mediumtext NOT NULL,
+  `createdAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `idx_anonymization_job_id` (`jobId`),
+  INDEX `idx_anonymization_job_user` (`userId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;

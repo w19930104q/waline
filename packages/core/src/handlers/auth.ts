@@ -9,6 +9,7 @@ import {
   optionalString,
   emailString,
 } from '../utils/validation.js';
+import { ANONYMIZED_USER_TYPE } from './anonymize.js';
 
 export const createAuthHandler = (runtime: CoreRuntime) => {
   const { config, logger, models, services } = runtime;
@@ -31,7 +32,7 @@ export const createAuthHandler = (runtime: CoreRuntime) => {
       const [account] = await models.Users.select(
         {
           objectId: id,
-          type: ['!=', 'banned'],
+          type: ['NOT IN', ['banned', ANONYMIZED_USER_TYPE]],
         },
         {
           field: [
@@ -65,6 +66,7 @@ export const createAuthHandler = (runtime: CoreRuntime) => {
         !account ||
         account.type.startsWith('verify:') ||
         account.type === 'banned' ||
+        account.type === ANONYMIZED_USER_TYPE ||
         !account.password ||
         !(await passwordService.verify(input.password, account.password))
       ) {

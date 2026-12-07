@@ -1,4 +1,5 @@
 import type {
+  AnonymizationJobStore,
   HookName,
   WalineConfig,
   WalineContext,
@@ -15,4 +16,5 @@ export interface CoreRuntime {
   now: () => Date;
   random: () => number;
   hook: (name: HookName, payload: unknown, extra: unknown, ctx: WalineContext) => Promise<unknown>;
+  anonymizationJobs?: AnonymizationJobStore;
 }
