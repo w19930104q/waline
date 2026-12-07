@@ -600,11 +600,12 @@ paths:
     get:
       operationId: getTwoFactorStatus
       tags: [User]
-      summary: Get 2FA status or create a secret
+      summary: Get 2FA status or resume a challenge
       description: |
         With an `email` query, returns whether 2FA is enabled for that account;
-        this variant is public. Without an `email` query, creates or returns a
-        TOTP secret for the authenticated user, so a bearer token is required.
+        this variant is public. With `action=challenge`, returns the challenge
+        bound to the authenticated session and reconciles an interrupted commit.
+        A plain authenticated request starts the compatible enable/replace flow.
       security:
         - bearerAuth: []
         - {}
@@ -616,9 +617,20 @@ paths:
           schema:
             type: string
             format: email
+        - name: action
+          in: query
+          description: Use `challenge` to read or recover the current session challenge.
+          schema:
+            type: string
+            enum: [challenge]
+        - name: challengeId
+          in: query
+          description: Challenge ID to resume. Defaults to the latest challenge for the session.
+          schema:
+            type: string
       responses:
         '200':
-          description: 2FA status or TOTP secret.
+          description: 2FA status, challenge state, or resumed challenge.
           content:
             application/json:
               schema:
@@ -626,9 +638,14 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
-      operationId: enableTwoFactor
+      operationId: manageTwoFactorChallenge
       tags: [User]
-      summary: Enable two-factor authentication
+      summary: Start, confirm, cancel, or recover a 2FA change
+      description: |
+        Enable, replacement, and disable operations use a challenge bound to the
+        bearer session and operation. Confirmation consumes the challenge once.
+        Legacy `{secret, code}` requests are accepted only when the secret matches
+        a challenge created for the same session.
       security:
         - bearerAuth: []
       requestBody:
@@ -636,10 +653,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TwoFactorEnable'
+              $ref: '#/components/schemas/TwoFactorRequest'
       responses:
         '200':
-          $ref: '#/components/responses/Success'
+          description: Challenge operation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TwoFactorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
 
@@ -892,6 +913,83 @@ components:
           type: string
           pattern: '^[0-9]{6}$'
 
+    TwoFactorOperation:
+      type: string
+      enum: [enable, replace, disable]
+
+    TwoFactorChallengeStatus:
+      type: string
+      enum: [pending, consuming, committed, canceled, superseded, expired, locked, conflict, none]
+
+    TwoFactorChallenge:
+      type: object
+      properties:
+        challengeId:
+          type: string
+        operation:
+          $ref: '#/components/schemas/TwoFactorOperation'
+        status:
+          $ref: '#/components/schemas/TwoFactorChallengeStatus'
+        expiresAt:
+          type: string
+          format: date-time
+        attempts:
+          type: integer
+          minimum: 0
+        enabled:
+          type: boolean
+        activeSecretFingerprint:
+          type: string
+        previousSecretFingerprint:
+          type: string
+        pendingSecretFingerprint:
+          type: string
+        secret:
+          type: string
+          description: Returned only for a pending enable/replace challenge in the originating session.
+        otpauth_url:
+          type: string
+        confirmed:
+          type: boolean
+        switched:
+          type: boolean
+        recovered:
+          type: boolean
+
+    TwoFactorRequest:
+      type: object
+      oneOf:
+        - type: object
+          required: [action, operation]
+          properties:
+            action:
+              type: string
+              enum: [start]
+            operation:
+              $ref: '#/components/schemas/TwoFactorOperation'
+        - type: object
+          required: [action, challengeId, code]
+          properties:
+            action:
+              type: string
+              enum: [confirm]
+            challengeId:
+              type: string
+            code:
+              type: string
+              pattern: '^[0-9]{6}$'
+            operation:
+              $ref: '#/components/schemas/TwoFactorOperation'
+        - type: object
+          required: [action, challengeId]
+          properties:
+            action:
+              type: string
+              enum: [cancel, recover]
+            challengeId:
+              type: string
+        - $ref: '#/components/schemas/TwoFactorEnable'
+
     TwoFactorResponse:
       allOf:
         - $ref: '#/components/schemas/SuccessResponse'
@@ -905,13 +1003,7 @@ components:
                   properties:
                     enable:
                       type: boolean
-                - type: object
-                  required: [otpauth_url, secret]
-                  properties:
-                    otpauth_url:
-                      type: string
-                    secret:
-                      type: string
+                - $ref: '#/components/schemas/TwoFactorChallenge'
 
     PasswordResetRequest:
       type: object
@@ -1149,9 +1241,6 @@ components:
           type: string
           enum: [administrator, guest]
           description: Only applied when an administrator updates another account.
-        '2fa':
-          type: string
-          description: Empty string disables 2FA; a TOTP secret enables it.
         email:
           type: string
           format: email

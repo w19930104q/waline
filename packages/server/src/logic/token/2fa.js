@@ -16,13 +16,5 @@ module.exports = class extends Base {
     if (think.isEmpty(userInfo)) {
       return this.fail(401);
     }
-
-    this.rules = {
-      code: {
-        required: true,
-        string: true,
-        length: 6,
-      },
-    };
   }
 };

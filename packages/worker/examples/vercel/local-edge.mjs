@@ -36,8 +36,8 @@ const route = (path) => {
 export const createLocalEdge = async () => {
   const database = new DatabaseSync(':memory:');
   const migrations = await Promise.all(
-    ['0001_initial.sql', '0002_comment_popularity.sql'].map((migration) =>
-      readFile(new URL(`../../migrations/${migration}`, import.meta.url), 'utf8'),
+    ['0001_initial.sql', '0002_comment_popularity.sql', '0003_two_factor_challenges.sql'].map(
+      (migration) => readFile(new URL(`../../migrations/${migration}`, import.meta.url), 'utf8'),
     ),
   );
   try {

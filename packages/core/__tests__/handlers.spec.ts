@@ -330,7 +330,7 @@ describe('counter handler', () => {
 
 describe('auth handler', () => {
   it('covers sessions, login and two-factor flows', async () => {
-    const { core, Users, services } = setup();
+    const { core, Users, services, extra } = setup();
     Users.rows.push({ ...guest, avatar: '' }, { ...administrator, '2fa': 'x'.repeat(32) });
     const account = Users.rows[0];
     await expect(core.auth.resolveSession({}, context())).resolves.toBeUndefined();
@@ -358,7 +358,7 @@ describe('auth handler', () => {
     ).rejects.toThrow();
     account.type = 'guest';
     account.password = 'hash:pw';
-    account['2fa'] = 'secret';
+    account['2fa'] = 'old-secret';
     await expect(
       core.auth.login({ email: guest.email, password: 'pw', code: 'bad' }, context()),
     ).rejects.toThrow();
@@ -372,22 +372,177 @@ describe('auth handler', () => {
       enable: true,
     });
     await expect(core.auth.getTwoFactorStatus({}, context())).rejects.toThrow();
-    await expect(
-      core.auth.createTwoFactorSecret({}, context({ ...administrator, '2fa': 'x'.repeat(32) })),
-    ).resolves.toMatchObject({ secret: 'x'.repeat(32) });
-    await expect(core.auth.createTwoFactorSecret({}, context(guest))).resolves.toStrictEqual({
+    const profileSession = context(account);
+    profileSession.state.token = 'profile-session-token';
+    const replacement = await core.auth.startTwoFactorChallenge(
+      { operation: 'replace' },
+      profileSession,
+    );
+    expect(replacement).toMatchObject({
+      status: 'pending',
+      operation: 'replace',
       secret: 'secret',
       otpauth_url: 'otp',
     });
+    expect(extra.rows).toHaveLength(1);
+    expect(extra.rows[0]).toMatchObject({
+      challengeId: replacement.challengeId,
+      userId: account.objectId,
+      operation: 'replace',
+      status: 'pending',
+      previousSecret: 'old-secret',
+    });
+    expect(extra.rows[0].sessionHash).not.toContain('profile-session-token');
+
     await expect(
-      core.auth.enableTwoFactor({ secret: 's', code: 'bad' }, context(guest)),
-    ).rejects.toThrow();
-    await core.auth.enableTwoFactor({ secret: 's', code: '123456' }, context(guest));
-    expect(account['2fa']).toBe('s');
+      core.auth.confirmTwoFactorChallenge(
+        { challengeId: replacement.challengeId, code: '000000' },
+        profileSession,
+      ),
+    ).rejects.toMatchObject({ code: 'TWO_FACTOR_AUTH_ERROR' });
+    expect(account['2fa']).toBe('old-secret');
+    const failedChallenge = await core.auth.getTwoFactorChallenge(
+      { challengeId: replacement.challengeId },
+      profileSession,
+    );
+    expect(failedChallenge).toMatchObject({ status: 'pending', attempts: 1 });
+
+    await core.user.update(
+      { data: { display_name: 'Profile update cannot clear 2FA', '2fa': '' } },
+      profileSession,
+    );
+    expect(account.display_name).toBe('Profile update cannot clear 2FA');
+    expect(account['2fa']).toBe('old-secret');
+
+    const confirmed = await core.auth.confirmTwoFactorChallenge(
+      { challengeId: replacement.challengeId, code: '123456' },
+      profileSession,
+    );
+    expect(confirmed).toMatchObject({ status: 'committed', confirmed: true });
+    expect(account['2fa']).toBe('secret');
+    expect(extra.rows[0].status).toBe('committed');
+
+    await expect(
+      core.auth.confirmTwoFactorChallenge(
+        { challengeId: replacement.challengeId, code: '123456' },
+        profileSession,
+      ),
+    ).rejects.toMatchObject({ code: 'TWO_FACTOR_CHALLENGE_CONSUMED' });
+    expect(account['2fa']).toBe('secret');
+
+    const otherSession = context(account);
+    otherSession.state.token = 'another-session-token';
+    await expect(
+      core.auth.getTwoFactorChallenge({ challengeId: replacement.challengeId }, otherSession),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
     await expect(core.auth.requestPasswordReset({ email: 'none' }, context())).rejects.toThrow();
     await core.auth.requestPasswordReset({ email: guest.email }, context());
     await core.auth.requestPasswordReset({ email: guest.email }, { headers: {}, state: {} });
     expect(services.notification.passwordReset).toHaveBeenCalled();
+  });
+
+  it('preserves protection when a challenge is canceled or expires', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, '2fa': 'old-secret' });
+    const account = env.Users.rows[0];
+    const session = context(account);
+    session.state.token = 'cancel-session';
+
+    const challenge = await env.core.auth.startTwoFactorChallenge(
+      { operation: 'replace' },
+      session,
+    );
+    await env.core.auth.cancelTwoFactorChallenge({ challengeId: challenge.challengeId }, session);
+    await expect(
+      env.core.auth.confirmTwoFactorChallenge(
+        { challengeId: challenge.challengeId, code: '123456' },
+        session,
+      ),
+    ).rejects.toMatchObject({ code: 'TWO_FACTOR_CHALLENGE_CANCELED' });
+    expect(account['2fa']).toBe('old-secret');
+
+    const expired = await env.core.auth.startTwoFactorChallenge({ operation: 'disable' }, session);
+    env.extra.rows.find((row) => row.challengeId === expired.challengeId)!.expiresAt = new Date(
+      '2025-01-01T00:00:00Z',
+    );
+    await expect(
+      env.core.auth.confirmTwoFactorChallenge(
+        { challengeId: expired.challengeId, code: '123456' },
+        session,
+      ),
+    ).rejects.toMatchObject({ code: 'TWO_FACTOR_CHALLENGE_EXPIRED' });
+    expect(account['2fa']).toBe('old-secret');
+    await expect(
+      env.core.auth.login({ email: guest.email, password: 'hash', code: '123456' }, context()),
+    ).resolves.toMatchObject({ objectId: 'u1' });
+  });
+
+  it('reconciles an interrupted commit after reopening the core with persisted models', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, '2fa': 'old-secret' });
+    const account = env.Users.rows[0];
+    const session = context(account);
+    session.state.token = 'recovery-session';
+
+    const challenge = await env.core.auth.startTwoFactorChallenge(
+      { operation: 'replace' },
+      session,
+    );
+    const record = env.extra.rows[0];
+    record.status = 'consuming';
+    record.claimedAt = new Date('2026-01-01T00:01:00Z');
+
+    const reopened = createWalineCore({
+      models: env.options.models,
+      config: env.options.config,
+      services: env.services,
+      logger: env.options.logger,
+    });
+
+    const recovered = await reopened.auth.recoverTwoFactorChallenge(
+      { challengeId: challenge.challengeId },
+      session,
+    );
+
+    expect(recovered).toMatchObject({ status: 'committed', recovered: true });
+    expect(account['2fa']).toBe('secret');
+    expect(record.status).toBe('committed');
+
+    const duplicateRecovery = await reopened.auth.getTwoFactorChallenge(
+      { challengeId: challenge.challengeId },
+      session,
+    );
+    expect(duplicateRecovery).toMatchObject({ status: 'committed' });
+  });
+
+  it('commits disable and enable through proof-bound challenges', async () => {
+    const env = setup();
+    env.Users.rows.push({ ...guest, '2fa': 'active-secret' });
+    const account = env.Users.rows[0];
+    const session = context(account);
+    session.state.token = 'enable-disable-session';
+
+    const disable = await env.core.auth.startTwoFactorChallenge({ operation: 'disable' }, session);
+    expect(disable).toMatchObject({ operation: 'disable', status: 'pending' });
+    expect(disable.secret).toBeUndefined();
+
+    const disabled = await env.core.auth.confirmTwoFactorChallenge(
+      { challengeId: disable.challengeId, code: '123456', operation: 'disable' },
+      session,
+    );
+    expect(disabled).toMatchObject({ status: 'committed', switched: true });
+    expect(account['2fa']).toBe('');
+
+    const enable = await env.core.auth.startTwoFactorChallenge({ operation: 'enable' }, session);
+    expect(enable).toMatchObject({ operation: 'enable', status: 'pending', secret: 'secret' });
+
+    const enabled = await env.core.auth.confirmTwoFactorChallenge(
+      { challengeId: enable.challengeId, code: '123456', operation: 'enable' },
+      session,
+    );
+    expect(enabled).toMatchObject({ status: 'committed', switched: true });
+    expect(account['2fa']).toBe('secret');
   });
 });
 

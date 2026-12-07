@@ -62,6 +62,54 @@ export interface WalineUser extends BaseEntity {
   [provider: string]: unknown;
 }
 
+export type TwoFactorOperation = 'enable' | 'replace' | 'disable';
+
+export type TwoFactorChallengeStatus =
+  | 'pending'
+  | 'consuming'
+  | 'committed'
+  | 'canceled'
+  | 'superseded'
+  | 'expired'
+  | 'locked'
+  | 'conflict';
+
+export interface TwoFactorChallengeRecord extends Omit<BaseEntity<string | number>, 'objectId'> {
+  objectId?: string | number;
+  challengeId: string;
+  userId: string;
+  sessionHash: string;
+  operation: TwoFactorOperation;
+  status: TwoFactorChallengeStatus;
+  /** Candidate TOTP secret for enable/replace. Absent for disable. */
+  secret?: string;
+  otpauthUrl?: string;
+  /** Active secret captured when the challenge was created. */
+  previousSecret?: string;
+  attempts?: number;
+  expiresAt: Date | string;
+  claimedAt?: Date | string;
+  committedAt?: Date | string;
+  canceledAt?: Date | string;
+  lastFailureAt?: Date | string;
+  error?: string;
+}
+
+export interface TwoFactorChallengeView {
+  challengeId?: string;
+  operation?: TwoFactorOperation;
+  status: TwoFactorChallengeStatus | 'none';
+  expiresAt?: Date | string;
+  attempts?: number;
+  enabled: boolean;
+  activeSecretFingerprint?: string;
+  previousSecretFingerprint?: string;
+  pendingSecretFingerprint?: string;
+  secret?: string;
+  otpauth_url?: string;
+  alreadyCommitted?: boolean;
+}
+
 export interface WalineComment extends BaseEntity<string | number> {
   comment: string;
   url: string;
@@ -102,6 +150,7 @@ export interface WalineContext {
   state: {
     userInfo?: WalineUser;
     token?: string;
+    sessionId?: string;
     deprecated?: boolean;
     oauthServices?: OAuthServiceInfo[];
   };
@@ -131,6 +180,7 @@ export interface WalineModels {
       replacePending?: boolean,
     ): Promise<WalineUser | undefined>;
   };
+  TwoFactorChallenge?: WalineModel<TwoFactorChallengeRecord>;
   get?(name: string): WalineModel<Record<string, unknown>>;
 }
 

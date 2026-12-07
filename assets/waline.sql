@@ -103,6 +103,36 @@ CREATE TABLE `wl_Users` (
 
 
 
+# Dump of table wl_TwoFactorChallenge
+DROP TABLE IF EXISTS `wl_TwoFactorChallenge`;
+# ------------------------------------------------------------
+
+CREATE TABLE `wl_TwoFactorChallenge` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `challengeId` varchar(64) NOT NULL,
+  `userId` varchar(64) NOT NULL,
+  `sessionHash` char(64) NOT NULL,
+  `operation` varchar(20) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `secret` varchar(64) DEFAULT NULL,
+  `otpauthUrl` text DEFAULT NULL,
+  `previousSecret` varchar(32) DEFAULT NULL,
+  `attempts` int(11) NOT NULL DEFAULT 0,
+  `expiresAt` timestamp NOT NULL,
+  `createdAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `claimedAt` timestamp NULL DEFAULT NULL,
+  `committedAt` timestamp NULL DEFAULT NULL,
+  `canceledAt` timestamp NULL DEFAULT NULL,
+  `lastFailureAt` timestamp NULL DEFAULT NULL,
+  `error` varchar(255) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE INDEX `idx_two_factor_challenge_id` (`challengeId`),
+  INDEX `idx_two_factor_session` (`userId`, `sessionHash`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;

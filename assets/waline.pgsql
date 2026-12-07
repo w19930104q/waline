@@ -70,3 +70,30 @@ CREATE TABLE wl_users (
   updatedAt timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
 ) ;
+
+CREATE SEQUENCE wl_two_factor_challenge_seq;
+
+CREATE TABLE wl_two_factor_challenge (
+  id int check (id > 0) NOT NULL DEFAULT NEXTVAL ('wl_two_factor_challenge_seq'),
+  "challengeId" varchar(64) NOT NULL UNIQUE,
+  "userId" varchar(64) NOT NULL,
+  "sessionHash" char(64) NOT NULL,
+  "operation" varchar(20) NOT NULL,
+  "status" varchar(20) NOT NULL,
+  "secret" varchar(64) DEFAULT NULL,
+  "otpauthUrl" text DEFAULT NULL,
+  "previousSecret" varchar(32) DEFAULT NULL,
+  "attempts" int NOT NULL DEFAULT 0,
+  "expiresAt" timestamp(0) without time zone NOT NULL,
+  "createdAt" timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" timestamp(0) without time zone NULL DEFAULT CURRENT_TIMESTAMP,
+  "claimedAt" timestamp(0) without time zone NULL DEFAULT NULL,
+  "committedAt" timestamp(0) without time zone NULL DEFAULT NULL,
+  "canceledAt" timestamp(0) without time zone NULL DEFAULT NULL,
+  "lastFailureAt" timestamp(0) without time zone NULL DEFAULT NULL,
+  "error" varchar(255) DEFAULT NULL,
+  PRIMARY KEY (id)
+) ;
+
+CREATE INDEX idx_two_factor_challenge_session
+  ON wl_two_factor_challenge ("userId", "sessionHash", "status");

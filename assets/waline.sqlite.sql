@@ -59,4 +59,27 @@ CREATE TABLE IF NOT EXISTS "wl_Users" (
 	"updatedAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
 	PRIMARY KEY("id" AUTOINCREMENT)
 );
+CREATE TABLE IF NOT EXISTS "wl_TwoFactorChallenge" (
+	"id"	INTEGER,
+	"challengeId"	TEXT NOT NULL UNIQUE,
+	"userId"	TEXT NOT NULL,
+	"sessionHash"	TEXT NOT NULL,
+	"operation"	TEXT NOT NULL,
+	"status"	TEXT NOT NULL,
+	"secret"	TEXT,
+	"otpauthUrl"	TEXT,
+	"previousSecret"	TEXT,
+	"attempts"	INTEGER NOT NULL DEFAULT 0,
+	"expiresAt"	DATETIME NOT NULL,
+	"createdAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
+	"updatedAt"	DATETIME DEFAULT (datetime('now', 'localtime')),
+	"claimedAt"	DATETIME,
+	"committedAt"	DATETIME,
+	"canceledAt"	DATETIME,
+	"lastFailureAt"	DATETIME,
+	"error"	TEXT,
+	PRIMARY KEY("id" AUTOINCREMENT)
+);
+CREATE INDEX IF NOT EXISTS "idx_two_factor_challenge_session"
+	ON "wl_TwoFactorChallenge" ("userId", "sessionHash", "status");
 COMMIT;

@@ -23,6 +23,7 @@ import { errorResponse, success } from './response.js';
 import { renderFeed } from './rss.js';
 import { matchesSecureDomain } from './secure-domains.js';
 import { createDefaultServices } from './services.js';
+import { dispatchTwoFactorPost, handleTwoFactorGet } from './two-factor.js';
 import type {
   Resolvable,
   WalineWorkerBindings,
@@ -367,9 +368,7 @@ export const createWalineWorker = <Bindings extends object = WalineWorkerBinding
       wrap(
         run(({ core, context }, request) => {
           const input = queries(request);
-          return input.email
-            ? core.auth.getTwoFactorStatus(input as any, context)
-            : core.auth.createTwoFactorSecret(input, context);
+          return handleTwoFactorGet(core, context, input);
         }),
       ),
     );
@@ -377,7 +376,7 @@ export const createWalineWorker = <Bindings extends object = WalineWorkerBinding
       `${prefix}/token/2fa`,
       wrap(
         run(async ({ core, context }, request) =>
-          core.auth.enableTwoFactor((await body(request)) as any, context),
+          dispatchTwoFactorPost(core, context, (await body(request)) as Record<string, unknown>),
         ),
       ),
     );

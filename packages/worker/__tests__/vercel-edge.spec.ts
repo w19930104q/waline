@@ -47,7 +47,11 @@ describe('vercel edge example', () => {
 
   it('writes and retrieves comments through the edge handler and real sqlite', async () => {
     const database = new DatabaseSync(':memory:');
-    for (const migration of ['0001_initial.sql', '0002_comment_popularity.sql']) {
+    for (const migration of [
+      '0001_initial.sql',
+      '0002_comment_popularity.sql',
+      '0003_two_factor_challenges.sql',
+    ]) {
       database.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), 'utf8'));
     }
 

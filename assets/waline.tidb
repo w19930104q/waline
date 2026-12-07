@@ -62,3 +62,27 @@ CREATE TABLE `wl_Users` (
   `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) CHARSET=utf8mb4;
+
+CREATE TABLE `wl_TwoFactorChallenge` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `challengeId` varchar(64) NOT NULL,
+  `userId` varchar(64) NOT NULL,
+  `sessionHash` char(64) NOT NULL,
+  `operation` varchar(20) NOT NULL,
+  `status` varchar(20) NOT NULL,
+  `secret` varchar(64) DEFAULT NULL,
+  `otpauthUrl` text DEFAULT NULL,
+  `previousSecret` varchar(32) DEFAULT NULL,
+  `attempts` int NOT NULL DEFAULT 0,
+  `expiresAt` timestamp NOT NULL,
+  `createdAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedAt` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `claimedAt` timestamp NULL DEFAULT NULL,
+  `committedAt` timestamp NULL DEFAULT NULL,
+  `canceledAt` timestamp NULL DEFAULT NULL,
+  `lastFailureAt` timestamp NULL DEFAULT NULL,
+  `error` varchar(255) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `idx_two_factor_challenge_id` (`challengeId`),
+  KEY `idx_two_factor_session` (`userId`, `sessionHash`, `status`)
+) CHARSET=utf8mb4;

@@ -141,7 +141,9 @@ export const createUserHandler = (runtime: CoreRuntime) => {
 
       if (objectId !== user.objectId && !isAdmin(ctx)) forbidden();
 
-      const allowed = ['display_name', 'url', 'avatar', 'password', 'label', 'email', '2fa'];
+      // 2FA secrets and challenge state are only changed by the authenticated,
+      // challenge-bound auth flow below. Profile updates must never touch them.
+      const allowed = ['display_name', 'url', 'avatar', 'password', 'label', 'email'];
       if (isAdmin(ctx) && input.objectId) allowed.push('type');
 
       const oauthFields = new Set((ctx.state.oauthServices ?? []).map(({ name }) => name));
